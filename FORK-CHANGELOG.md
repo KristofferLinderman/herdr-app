@@ -1,3 +1,8 @@
+### 0.1.18.fork (Build 27) · 2026-11-27
+
+- New `pane_layout_model` setting for how splits nest: Tidy (default) merges a row inside a row after every change, so flips act on what you see; Tidy on flip only does that when flipping; Halves makes every split two-sided, as in kitty.
+- Flipping a pane toward one in a stack next to it now flips only those two parts instead of the whole split, and flipping the same pair again restores the tab for every kind of flip.
+
 ### 0.1.18.fork (Build 25) · 2026-11-27
 
 - Flipping two of three or more side-by-side panes now flips only that pair: three columns become one column plus the pair stacked in the other half. Flip the same pair again to get the original layout and sizes back.
