@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 29) · 2026-11-27
+
+- Splits are always tidied (a row inside a row merges into it after every change); the `pane_layout_model` setting and its Tidy on flip and Halves options are gone.
+
 ### 0.1.18.fork (Build 27) · 2026-11-27
 
 - New `pane_layout_model` setting for how splits nest: Tidy (default) merges a row inside a row after every change, so flips act on what you see; Tidy on flip only does that when flipping; Halves makes every split two-sided, as in kitty.
