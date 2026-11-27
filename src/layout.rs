@@ -628,11 +628,9 @@ impl Node {
     }
 
     /// Puts `new` beside `target` along `axis` (after it). Reuses the parent
-    /// if it already runs along that axis, else wraps the target; `nest` always wraps,
-    /// so every split has two sides (as in kitty).
-    pub fn split(&mut self, target: &str, axis: Axis, new: Node, container_id: String, nest: bool) -> bool {
-        if !nest
-            && let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
+    /// if it already runs along that axis, else wraps the target.
+    pub fn split(&mut self, target: &str, axis: Axis, new: Node, container_id: String) -> bool {
+        if let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
             && let Some(p) = self.find_mut(&parent)
             && p.axis() == Some(axis)
         {
@@ -687,8 +685,7 @@ impl Node {
     /// are grouped in place (as `group`) and only the group runs along the other axis: with
     /// three, the group and the other child get half each; with more, the group keeps the
     /// pair's share. With two, the split itself flips, keeping order and sizes.
-    /// `halves: false` keeps the pair's share with three too (two-sided splits).
-    pub fn flip_split(&mut self, from: &str, to: &str, group: String, halves: bool) {
+    pub fn flip_split(&mut self, from: &str, to: &str, group: String) {
         let (Some(a), Some(b)) = (self.path_to(from), self.path_to(to)) else { return };
         let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
         let Some(split) = common.checked_sub(1).and_then(|i| a.get(i)).cloned() else { return };
@@ -702,7 +699,7 @@ impl Node {
         {
             let lo = i.min(j);
             let share = share(&children[lo]) + share(&children[lo + 1]);
-            let three = halves && children.len() == 3;
+            let three = children.len() == 3;
             let pair: Vec<Node> = children.drain(lo..lo + 2).map(|n| Node { size: None, ..n }).collect();
             let flipped = if axis == Axis::Row { Axis::Column } else { Axis::Row };
             let mut wrapper = Node::container(group, flipped, pair);
@@ -970,11 +967,11 @@ mod tests {
     #[test]
     fn splits_reuse_a_same_axis_parent_and_wrap_otherwise() {
         let mut n = Node::new("tab", Kind::Stack { children: vec![term("a")], active: None, header: None });
-        assert!(n.split("a", Axis::Row, term("b"), "r1".into(), false));
+        assert!(n.split("a", Axis::Row, term("b"), "r1".into()));
         assert_eq!(n.find("r1").map(|r| r.children().len()), Some(2));
-        assert!(n.split("b", Axis::Row, term("c"), "unused".into(), false));
+        assert!(n.split("b", Axis::Row, term("c"), "unused".into()));
         assert_eq!(n.find("r1").map(|r| r.children().len()), Some(3));
-        assert!(n.split("c", Axis::Column, term("d"), "c1".into(), false));
+        assert!(n.split("c", Axis::Column, term("d"), "c1".into()));
         assert_eq!(n.find("c1").map(|c| c.children().iter().map(|x| x.id.clone()).collect::<Vec<_>>()), Some(vec!["c".into(), "d".into()]));
         assert_eq!(n.terminals().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
     }
@@ -991,11 +988,11 @@ mod tests {
         b.size = Some(Size::Weight { weight: 0.3 });
         let mut n = Node::container("tab", Axis::Row, vec![a, b]);
         // b split the same way: c takes half of b's share; closing c gives it back.
-        n.split("b", Axis::Row, term("c"), "unused".into(), false);
+        n.split("b", Axis::Row, term("c"), "unused".into());
         n.remove("c");
         assert_eq!((w(&n, "a"), w(&n, "b")), (0.7, 0.3));
         // Closing the first one hands its share to the next.
-        n.split("a", Axis::Row, term("d"), "unused".into(), false);
+        n.split("a", Axis::Row, term("d"), "unused".into());
         n.remove("a");
         assert_eq!((w(&n, "d"), w(&n, "b")), (0.7, 0.3));
     }
@@ -1011,7 +1008,7 @@ mod tests {
         n.remove("solo");
         assert_eq!(n.active_child().map(|c| c.id.as_str()), Some("t1"));
         // Inside it, a split left with one pane gives way to it.
-        n.split("a", Axis::Column, term("c"), "c1".into(), false);
+        n.split("a", Axis::Column, term("c"), "c1".into());
         n.remove("c");
         assert_eq!(n.find("t1").unwrap().children()[0].id, "a");
         n.remove("t1");

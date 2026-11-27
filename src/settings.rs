@@ -414,9 +414,6 @@ pub struct Person {
     /// Only the focused pane's agent counts as seen, not every agent on screen.
     #[serde(skip_serializing_if = "is_false")]
     pub seen_focused_only: bool,
-    /// How pane splits nest, and so what a split flip acts on.
-    #[serde(skip_serializing_if = "PaneLayoutModel::is_default")]
-    pub pane_layout_model: PaneLayoutModel,
     /// Minimum terminal text contrast ratio; 1 leaves program colors unchanged.
     pub minimum_contrast: f32,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
@@ -463,27 +460,6 @@ impl OptionAsAlt {
     }
 }
 
-/// How a tab's splits nest (settings.json `pane_layout_model`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PaneLayoutModel {
-    /// Splits hold any number of panes; after every change, a group running the same
-    /// way as the split holding it merges into that split, keeping each pane's size.
-    #[default]
-    Normalize,
-    /// As `Normalize`, but only split flips merge such groups.
-    NormalizeOnFlip,
-    /// Every split has two sides, as in kitty's splits layout: splitting a pane groups
-    /// it with the new one, and a flip flips the split the pair shares.
-    Binary,
-}
-
-impl PaneLayoutModel {
-    fn is_default(&self) -> bool {
-        *self == Self::Normalize
-    }
-}
-
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -517,7 +493,6 @@ impl Default for Person {
             pane_scrollbars: true,
             seen_delay_ms: 0,
             seen_focused_only: false,
-            pane_layout_model: PaneLayoutModel::Normalize,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
@@ -573,7 +548,6 @@ pub struct Settings {
     pub seen_delay_ms: u64,
     /// Only the focused pane's agent counts as seen (Person::seen_focused_only).
     pub seen_focused_only: bool,
-    pub pane_layout_model: PaneLayoutModel,
 }
 
 /// Attention sounds: when an agent needs you, and when one finished while you
@@ -624,7 +598,6 @@ impl Default for Settings {
             sounds: Sounds::default(),
             seen_delay_ms: 0,
             seen_focused_only: false,
-            pane_layout_model: PaneLayoutModel::Normalize,
         }
     }
 }
@@ -671,7 +644,6 @@ impl Settings {
             option_as_alt: person.option_as_alt,
             seen_delay_ms: person.seen_delay_ms,
             seen_focused_only: person.seen_focused_only,
-            pane_layout_model: person.pane_layout_model,
         }
     }
 }

@@ -647,7 +647,9 @@ The main ones:
   Left-to-right becomes top-to-bottom (or vice versa). Panes keep their order, focus,
   and any nested splits. Flipping the same pair again restores the tab as it was,
   unless something in it changed since (a resize, split, close or move) or Herdr
-  restarted. `pane_layout_model` in settings.json decides how splits nest.
+  restarted. After every split, close, move or flip, a row inside a row (or column
+  inside a column) merges into it, keeping each pane's size, so the tree has the
+  shape you see.
   Omit `direction` when exactly two panes are visible in the active tab.
   Release any divider you're dragging before flipping a split.
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
@@ -872,12 +874,6 @@ What's about the user, never a look:
   window before a finish counts as seen and `done` turns `idle` (default
   `0`: at once). With e.g. `1000`, skimming agents with `agent.next` /
   `agent.prev` leaves them `done`.
-- `pane_layout_model`: how a tab's splits nest, and so what `pane.flip_split` acts on.
-  `"normalize"` (default): a row inside a row (or column inside a column) merges into
-  it after every change, keeping each pane's size, so the tree matches what you see.
-  `"normalize-on-flip"`: only flips merge them. `"binary"`: every split has two sides,
-  as in kitty: a new split groups the pane with the new one, and a flip flips only the
-  split the pair shares. Changes apply to the next split, close, move or flip.
 - `seen_focused_only`: `true` makes only the focused pane's agent count as
   seen, so other agents on screen in the same space stay `done` (default
   `false`: every agent on screen).

@@ -12,7 +12,7 @@ fn unpainted_hidden_pane(cx: &mut gpui::TestAppContext) {
         this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();
         let mut tab = super::Tab::new("tab", "", "a", "probe-a");
-        tab.root.split("a", super::Axis::Row, crate::model::pane("b", "probe-b"), "split".into(), false);
+        tab.root.split("a", super::Axis::Row, crate::model::pane("b", "probe-b"), "split".into());
         this.model.add_space("space", "test", "/", tab);
         this.sync(window, cx);
         assert!(!this.terms["b"].view.read(cx).lost);
@@ -119,7 +119,7 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
         let mut target = "a".to_owned();
         for (i, &axis) in steps.iter().enumerate().take(steps.len().saturating_sub(1)) {
             let next = format!("p{i}");
-            root.split(&target, axis, crate::model::pane(&next, &format!("probe-{next}")), format!("s{i}"), false);
+            root.split(&target, axis, crate::model::pane(&next, &format!("probe-{next}")), format!("s{i}"));
             target = next;
         }
         view.update_in(cx, |this, window, cx| {
@@ -135,7 +135,7 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         if let Some(&axis) = steps.last() {
-            root.split(&target, axis, crate::model::pane("new", "probe-new"), "last".into(), false);
+            root.split(&target, axis, crate::model::pane("new", "probe-new"), "last".into());
             target = "new".into();
         }
         match label {
@@ -175,7 +175,7 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", main);
     // Tab "a" has two panes side by side; tab "b" is the one shown.
     let mut root = crate::model::pane("a", "probe-a");
-    root.split("a", super::Axis::Row, crate::model::pane("a2", "probe-a2"), "s".into(), false);
+    root.split("a", super::Axis::Row, crate::model::pane("a2", "probe-a2"), "s".into());
     view.update_in(cx, |this, window, cx| {
         this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();

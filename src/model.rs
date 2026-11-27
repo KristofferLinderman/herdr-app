@@ -4,7 +4,6 @@
 //! seen) with Herdr's rollup. Pure data; the window drives it.
 
 use crate::layout::{Axis, Content, Node};
-use crate::settings::PaneLayoutModel;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -95,8 +94,6 @@ pub struct Model {
     pub folder_info: HashMap<String, FolderInfo>,
     /// Each tab's last split flip this session, by tab id: how to flip it back.
     flips: HashMap<String, Flip>,
-    /// How splits nest (the person's setting, kept current by the window).
-    pub pane_layout: PaneLayoutModel,
 }
 
 /// A flip: the pair (sorted ids), and the tab's tree before and right after.
@@ -350,25 +347,19 @@ impl Model {
         let machine = self.space_of(target).and_then(|s| s.machine.clone());
         let container = self.fresh_id_on("s", machine.as_deref());
         let new_pane = block.id.clone();
-        let nest = self.pane_layout == PaneLayoutModel::Binary;
         let Some(c) = self.tab_of_mut(target) else { return false };
-        if !c.root.split(target, axis, block, container, nest) {
+        if !c.root.split(target, axis, block, container) {
             return false;
         }
         c.zoomed = None;
         c.focus(&new_pane);
-        self.tidy(&new_pane);
+        self.normalize(&new_pane);
         true
     }
 
-    /// With `Normalize`, merges groups that run the same way as their split in
-    /// the tab holding `node`, after any change to it.
-    fn tidy(&mut self, node: &str) {
-        if self.pane_layout == PaneLayoutModel::Normalize {
-            self.normalize(node);
-        }
-    }
-
+    /// Merges groups that run the same way as their split in the tab holding `node`
+    /// (see `Node::normalize`), so the tree has the shape people see. Every change to
+    /// a tab's splits ends with this.
     fn normalize(&mut self, node: &str) {
         if let Some(tab) = self.tab_of_mut(node) {
             tab.root.normalize();
@@ -393,7 +384,7 @@ impl Model {
             let axis = if matches!(edge, Edge::Left | Edge::Right) { Axis::Row } else { Axis::Column };
             let machine = self.space_of(source).and_then(|s| s.machine.clone());
             let container = self.fresh_id_on("s", machine.as_deref());
-            if !root.split(target, axis, pane, container, self.pane_layout == PaneLayoutModel::Binary) {
+            if !root.split(target, axis, pane, container) {
                 return false;
             }
             if matches!(edge, Edge::Left | Edge::Top) {
@@ -405,7 +396,7 @@ impl Model {
         let tab = self.tab_of_mut(source).unwrap();
         tab.root = root;
         tab.focus(source);
-        self.tidy(source);
+        self.normalize(source);
         true
     }
 
@@ -428,11 +419,10 @@ impl Model {
         Ok(())
     }
 
-    /// Flips a pane pair (see `Node::flip_split`); unless `Binary`, the tab is normalized
-    /// before and after. Flipping the same pair again restores the tab as it was, as long as
+    /// Flips a pane pair (see `Node::flip_split`); the tab is normalized before and
+    /// after. Flipping the same pair again restores the tab as it was, as long as
     /// nothing in it has changed since (no resize, split, close or move).
     pub fn flip_split(&mut self, from: &str, to: &str) {
-        let binary = self.pane_layout == PaneLayoutModel::Binary;
         let mut pair = [from.to_owned(), to.to_owned()];
         pair.sort();
         let Some(tab) = self.tab_of(from).map(|t| t.id.clone()) else { return };
@@ -441,18 +431,14 @@ impl Model {
             self.tab_of_mut(from).unwrap().root = before;
             return;
         }
-        if !binary {
-            self.normalize(from);
-        }
+        self.normalize(from);
         let machine = self.space_of(from).and_then(|s| s.machine.clone());
         let group = self.fresh_id_on("s", machine.as_deref());
         let Some(t) = self.tab_of_mut(from) else { return };
         let before = t.root.clone();
-        t.root.flip_split(from, to, group, !binary);
-        if !binary {
-            // A group flipped back to its split's direction merges into it.
-            t.root.normalize();
-        }
+        t.root.flip_split(from, to, group);
+        // A group flipped back to its split's direction merges into it.
+        t.root.normalize();
         let after = t.root.clone();
         self.flips.retain(|id, _| self.spaces.iter().any(|s| s.tab(id).is_some()));
         self.flips.insert(tab, Flip { pair, before, after });
@@ -460,12 +446,9 @@ impl Model {
 
     /// Removes a pane. Returns what else closed: the tab, and the space if it was its last.
     pub fn remove_pane(&mut self, pane_id: &str) -> (bool, bool) {
-        let normalize = self.pane_layout == PaneLayoutModel::Normalize;
         let Some(c) = self.tab_of_mut(pane_id) else { return (false, false) };
         c.root.remove(pane_id);
-        if normalize {
-            c.root.normalize();
-        }
+        c.root.normalize();
         // One pane left is all there is to show: the zoom ends with the split.
         if c.zoomed.as_deref() == Some(pane_id) || c.root.panes().len() < 2 {
             c.zoomed = None;
@@ -1187,41 +1170,19 @@ mod tests {
     }
 
     #[test]
-    fn layout_models_decide_when_hidden_groups_merge() {
-        // Normalize: any change merges them.
+    fn any_split_merges_hidden_groups() {
         let mut m = four_columns_with_a_hidden_group();
         m.split("x4", Axis::Column, "x5", "t5");
         assert_eq!(panes_along(&m, "x2").1.len(), 4, "merged after a split");
-
-        // Normalize on flip: they stay until a flip.
-        let mut m = four_columns_with_a_hidden_group();
-        m.pane_layout = PaneLayoutModel::NormalizeOnFlip;
-        m.split("x4", Axis::Column, "x5", "t5");
-        assert_eq!(panes_along(&m, "x2").1, ["x2", "x3"], "kept after a split");
-        m.flip_split("x3", "x4");
-        assert_eq!(panes_along(&m, "x3"), (Axis::Column, vec!["x3", "x4", "x5"]), "C stacks onto D/E");
-        assert_eq!(panes_along(&m, "x1").1.len(), 3, "A, B and the C/D/E group side by side");
     }
 
     #[test]
-    fn binary_splits_nest_and_flips_flip_only_the_shared_split() {
-        let mut m = model_with_one();
-        m.pane_layout = PaneLayoutModel::Binary;
-        m.split("x1", Axis::Row, "x2", "t2");
-        m.split("x2", Axis::Row, "x3", "t3");
-        m.split("x3", Axis::Row, "x4", "t4");
-        assert_eq!(panes_along(&m, "x4"), (Axis::Row, vec!["x3", "x4"]), "every split has two sides");
-        assert_eq!(panes_along(&m, "x2").1.len(), 2);
-
+    fn flipping_next_to_a_stack_stacks_onto_it() {
+        let mut m = four_columns_with_a_hidden_group();
+        m.split("x4", Axis::Column, "x5", "t5");
         m.flip_split("x3", "x4");
-        assert_eq!(panes_along(&m, "x4"), (Axis::Column, vec!["x3", "x4"]));
-        assert_eq!(panes_along(&m, "x2").0, Axis::Row, "the rest stay side by side");
-        m.flip_split("x4", "x3");
-        assert_eq!(panes_along(&m, "x4").0, Axis::Row);
-
-        // Closing a pane doesn't flatten what's left.
-        m.remove_pane("x4");
-        assert_eq!(panes_along(&m, "x3"), (Axis::Row, vec!["x2", "x3"]));
+        assert_eq!(panes_along(&m, "x3"), (Axis::Column, vec!["x3", "x4", "x5"]), "C stacks onto D/E");
+        assert_eq!(panes_along(&m, "x1").1.len(), 3, "A, B and the C/D/E group side by side");
     }
 
     #[test]

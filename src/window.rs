@@ -965,7 +965,6 @@ impl AppWindow {
             mods::note_fonts(cx);
         }
         let s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
-        self.model.pane_layout = s.pane_layout_model;
         let problems = s.problems();
         if !problems.is_empty() {
             self.report_layout(&problems.join("; "));
@@ -2858,8 +2857,7 @@ impl AppWindow {
         let on = target_addr.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(&space));
         let new = self.model.fresh_id_on("p", on.as_deref());
         let mut root = self.model.tab(&ctx).expect("target tab").root.clone();
-        let nest = self.model.pane_layout == crate::settings::PaneLayoutModel::Binary;
-        root.split(&target, axis, Node::block(new.clone(), Content::Terminal { terminal: String::new() }), "initial-size".into(), nest);
+        root.split(&target, axis, Node::block(new.clone(), Content::Terminal { terminal: String::new() }), "initial-size".into());
         let size = self.model.active_tab().filter(|tab| tab.id == ctx)
             .and_then(|_| self.initial_size(&root, &new, window));
         let (addr, _) = self.spawn(argv, cwd, follow, &space, &ctx, on.as_deref(), size, window)?;
@@ -7207,7 +7205,7 @@ mod tests {
             this.folders.retain(|id, _| id == "order");
             this.model = crate::model::Model::default();
             let mut tab = crate::model::Tab::new("tb1", "", "p1", "t1");
-            tab.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "split".into(), false);
+            tab.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "split".into());
             this.model.add_space("sp1", "", "/tmp", tab);
             this.model.set_word("t1", Some("idle".into()), Some("claude".into()), false);
             this.model.set_word("t2", Some("idle".into()), Some("codex".into()), false);
@@ -7244,7 +7242,7 @@ mod tests {
         }));
         cx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(600.0)));
         let mut split = crate::model::Tab::new("tb1", "", "p1", "t1");
-        split.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "row".into(), false);
+        split.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "row".into());
         view.update_in(cx, |this, window, cx| {
             this.model.add_space("sp1", "", "/tmp", split);
             this.documents.entry(String::new()).or_default().available = true;
@@ -7265,7 +7263,7 @@ mod tests {
             let r = this.run_as("pane.resize", json!({ "pane": "p1", "direction": "right" }), false, window, cx);
             assert!(r.get("error").is_none(), "{r}");
             assert_ne!(sizes(this), before, "the divider moved");
-            this.model.tab_mut("tb1").unwrap().root.split("p1", super::Axis::Column, crate::model::pane("p3", "t3"), "col".into(), false);
+            this.model.tab_mut("tb1").unwrap().root.split("p1", super::Axis::Column, crate::model::pane("p3", "t3"), "col".into());
             this.sync(window, cx);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -7860,8 +7858,8 @@ export default class Probe extends View {
             "id": "context", "type": "block", "content": { "tab": "active" }
         }));
         let mut tab = super::Tab::new("tab", "", "a", "term-a");
-        tab.root.split("a", super::Axis::Row, pane("b", "term-b"), "row".into(), false);
-        tab.root.split("b", super::Axis::Column, pane("c", "term-c"), "column".into(), false);
+        tab.root.split("a", super::Axis::Row, pane("b", "term-b"), "row".into());
+        tab.root.split("b", super::Axis::Column, pane("c", "term-c"), "column".into());
         tab.focus("c");
         tab.zoomed = Some("c".into());
         view.update_in(cx, |this, window, cx| {
