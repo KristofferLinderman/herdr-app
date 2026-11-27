@@ -639,14 +639,15 @@ The main ones:
   `pane.swap {target}` trades the places of `pane` (default: the focused one) and
   `target`, another pane of the same tab; give `direction` or `target`, not both.
   A swap moves panes, not focus: the focused pane stays focused in its new place.
-  `pane.flip_split` targets a visible neighbor like `pane.swap {direction}`.
-  Two neighbors in a split of three or more are grouped in place and only the pair
-  flips: with three, the pair and the other pane get half each; with more, the pair
-  keeps its combined share. Flipping the same pair again restores the original split
-  and sizes, unless that split was resized or edited since (or Herdr restarted); then
-  the pair flips within its group. Otherwise it flips the smallest split containing
-  both. Left-to-right becomes top-to-bottom (or vice versa). Panes keep their order,
-  focus, and any nested splits.
+  `pane.flip_split` targets a visible neighbor like `pane.swap {direction}` and acts
+  on the smallest split containing both. In a split of three or more, the two parts
+  holding them (the panes, or a stack one is in) are grouped in place and only the
+  group flips: with three, the group and the other part get half each; with more, the
+  group keeps their combined share. In a split of two, the split itself flips.
+  Left-to-right becomes top-to-bottom (or vice versa). Panes keep their order, focus,
+  and any nested splits. Flipping the same pair again restores the tab as it was,
+  unless something in it changed since (a resize, split, close or move) or Herdr
+  restarted. `pane_layout_model` in settings.json decides how splits nest.
   Omit `direction` when exactly two panes are visible in the active tab.
   Release any divider you're dragging before flipping a split.
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
@@ -871,6 +872,12 @@ What's about the user, never a look:
   window before a finish counts as seen and `done` turns `idle` (default
   `0`: at once). With e.g. `1000`, skimming agents with `agent.next` /
   `agent.prev` leaves them `done`.
+- `pane_layout_model`: how a tab's splits nest, and so what `pane.flip_split` acts on.
+  `"normalize"` (default): a row inside a row (or column inside a column) merges into
+  it after every change, keeping each pane's size, so the tree matches what you see.
+  `"normalize-on-flip"`: only flips merge them. `"binary"`: every split has two sides,
+  as in kitty: a new split groups the pane with the new one, and a flip flips only the
+  split the pair shares. Changes apply to the next split, close, move or flip.
 - `seen_focused_only`: `true` makes only the focused pane's agent count as
   seen, so other agents on screen in the same space stay `done` (default
   `false`: every agent on screen).

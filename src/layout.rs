@@ -628,9 +628,11 @@ impl Node {
     }
 
     /// Puts `new` beside `target` along `axis` (after it). Reuses the parent
-    /// if it already runs along that axis, else wraps the target.
-    pub fn split(&mut self, target: &str, axis: Axis, new: Node, container_id: String) -> bool {
-        if let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
+    /// if it already runs along that axis, else wraps the target; `nest` always wraps,
+    /// so every split has two sides (as in kitty).
+    pub fn split(&mut self, target: &str, axis: Axis, new: Node, container_id: String, nest: bool) -> bool {
+        if !nest
+            && let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
             && let Some(p) = self.find_mut(&parent)
             && p.axis() == Some(axis)
         {
@@ -680,32 +682,27 @@ impl Node {
         }
     }
 
-    /// Flips a pane pair. Adjacent siblings in a split of three or more are grouped
-    /// in place (as `group`) and only the group runs along the other axis: with three,
-    /// the group and the other pane get half each; with more, the group keeps the pair's
-    /// share. Otherwise the smallest split containing both flips, keeping order and sizes.
-    /// Returns the split as it was before grouping, so the pair can flip back.
-    pub fn flip_split(&mut self, from: &str, to: &str, group: String) -> Option<Node> {
-        let (a, b) = (self.path_to(from)?, self.path_to(to)?);
+    /// Flips a pane pair, acting on the smallest split containing both. When that split has
+    /// three or more children, the two holding the panes (the panes, or groups they are in)
+    /// are grouped in place (as `group`) and only the group runs along the other axis: with
+    /// three, the group and the other child get half each; with more, the group keeps the
+    /// pair's share. With two, the split itself flips, keeping order and sizes.
+    /// `halves: false` keeps the pair's share with three too (two-sided splits).
+    pub fn flip_split(&mut self, from: &str, to: &str, group: String, halves: bool) {
+        let (Some(a), Some(b)) = (self.path_to(from), self.path_to(to)) else { return };
         let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-        let split = a.get(common.checked_sub(1)?)?.clone();
-        let siblings = a.len() == common + 1 && b.len() == common + 1;
-        let node = self.find_mut(&split)?;
-        let axis = node.axis()?;
-        let before = node.clone();
-        let children = node.children_mut()?;
-        let i = children.iter().position(|n| n.id == from);
-        let j = children.iter().position(|n| n.id == to);
-        if let (true, Some(i), Some(j)) = (siblings && children.len() > 2, i, j)
+        let Some(split) = common.checked_sub(1).and_then(|i| a.get(i)).cloned() else { return };
+        let Some(node) = self.find_mut(&split) else { return };
+        let Some(axis) = node.axis() else { return };
+        let Some(children) = node.children_mut() else { return };
+        // The split's children holding each pane: the panes themselves, or groups they are in.
+        let branch = |path: &[String]| path.get(common).and_then(|id| children.iter().position(|n| &n.id == id));
+        if let (true, Some(i), Some(j)) = (children.len() > 2, branch(&a), branch(&b))
             && i.abs_diff(j) == 1
         {
             let lo = i.min(j);
-            let weight = |n: &Node| match n.size {
-                Some(Size::Weight { weight }) => weight,
-                _ => 1.0,
-            };
-            let share = weight(&children[lo]) + weight(&children[lo + 1]);
-            let three = children.len() == 3;
+            let share = share(&children[lo]) + share(&children[lo + 1]);
+            let three = halves && children.len() == 3;
             let pair: Vec<Node> = children.drain(lo..lo + 2).map(|n| Node { size: None, ..n }).collect();
             let flipped = if axis == Axis::Row { Axis::Column } else { Axis::Row };
             let mut wrapper = Node::container(group, flipped, pair);
@@ -714,14 +711,52 @@ impl Node {
             if three {
                 children[1 - lo].size = Some(Size::Weight { weight: 1.0 });
             }
-            return Some(before);
+            return;
         }
         node.kind = match &mut node.kind {
             Kind::Row { children } => Kind::Column { children: std::mem::take(children) },
             Kind::Column { children } => Kind::Row { children: std::mem::take(children) },
-            _ => return None,
+            _ => return,
         };
-        None
+    }
+
+    /// Merges every row inside a row (column inside a column) into it, so the tree
+    /// has the shape people see. Each pane keeps its share of the space.
+    pub fn normalize(&mut self) {
+        let axis = self.axis();
+        let Some(children) = self.children_mut() else { return };
+        for child in children.iter_mut() {
+            child.normalize();
+        }
+        if axis.is_none() {
+            return;
+        }
+        let plain = |n: &Node| {
+            n.axis() == axis
+                && !n.hidden
+                && n.border.is_none()
+                && n.background.is_none()
+                && n.padding.is_none()
+                && n.gap.is_none()
+                && n.divider.is_none()
+                && !matches!(n.size, Some(Size::Px { .. }))
+                && !n.children().iter().any(|c| matches!(c.size, Some(Size::Px { .. })))
+        };
+        let mut out = Vec::with_capacity(children.len());
+        for child in std::mem::take(children) {
+            if !plain(&child) {
+                out.push(child);
+                continue;
+            }
+            let outer = share(&child);
+            let total: f32 = child.children().iter().map(share).sum();
+            let (Kind::Row { children: inner } | Kind::Column { children: inner }) = child.kind else { unreachable!() };
+            out.extend(inner.into_iter().map(|mut n| {
+                n.size = Some(Size::Weight { weight: outer * share(&n) / total });
+                n
+            }));
+        }
+        *children = out;
     }
 
     /// Swaps two nodes' places in the tree (sizes stay with the places).
@@ -807,6 +842,14 @@ fn collapse(node: &mut Node) {
 
 /// Where a floating block dropped with its center at `(x, y)` (relative to its
 /// node, `w` × `h`) settles: the nearest edge, and the third along it.
+/// A child's weight in its row or column (unsized children weigh 1).
+fn share(n: &Node) -> f32 {
+    match n.size {
+        Some(Size::Weight { weight }) => weight,
+        _ => 1.0,
+    }
+}
+
 pub fn snap(x: f32, y: f32, w: f32, h: f32) -> (Edge, Align) {
     let (x, y) = (x.clamp(0.0, w), y.clamp(0.0, h));
     // Distances as shares of the node, so wide windows don't favor top and bottom.
@@ -927,11 +970,11 @@ mod tests {
     #[test]
     fn splits_reuse_a_same_axis_parent_and_wrap_otherwise() {
         let mut n = Node::new("tab", Kind::Stack { children: vec![term("a")], active: None, header: None });
-        assert!(n.split("a", Axis::Row, term("b"), "r1".into()));
+        assert!(n.split("a", Axis::Row, term("b"), "r1".into(), false));
         assert_eq!(n.find("r1").map(|r| r.children().len()), Some(2));
-        assert!(n.split("b", Axis::Row, term("c"), "unused".into()));
+        assert!(n.split("b", Axis::Row, term("c"), "unused".into(), false));
         assert_eq!(n.find("r1").map(|r| r.children().len()), Some(3));
-        assert!(n.split("c", Axis::Column, term("d"), "c1".into()));
+        assert!(n.split("c", Axis::Column, term("d"), "c1".into(), false));
         assert_eq!(n.find("c1").map(|c| c.children().iter().map(|x| x.id.clone()).collect::<Vec<_>>()), Some(vec!["c".into(), "d".into()]));
         assert_eq!(n.terminals().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
     }
@@ -948,11 +991,11 @@ mod tests {
         b.size = Some(Size::Weight { weight: 0.3 });
         let mut n = Node::container("tab", Axis::Row, vec![a, b]);
         // b split the same way: c takes half of b's share; closing c gives it back.
-        n.split("b", Axis::Row, term("c"), "unused".into());
+        n.split("b", Axis::Row, term("c"), "unused".into(), false);
         n.remove("c");
         assert_eq!((w(&n, "a"), w(&n, "b")), (0.7, 0.3));
         // Closing the first one hands its share to the next.
-        n.split("a", Axis::Row, term("d"), "unused".into());
+        n.split("a", Axis::Row, term("d"), "unused".into(), false);
         n.remove("a");
         assert_eq!((w(&n, "d"), w(&n, "b")), (0.7, 0.3));
     }
@@ -968,7 +1011,7 @@ mod tests {
         n.remove("solo");
         assert_eq!(n.active_child().map(|c| c.id.as_str()), Some("t1"));
         // Inside it, a split left with one pane gives way to it.
-        n.split("a", Axis::Column, term("c"), "c1".into());
+        n.split("a", Axis::Column, term("c"), "c1".into(), false);
         n.remove("c");
         assert_eq!(n.find("t1").unwrap().children()[0].id, "a");
         n.remove("t1");

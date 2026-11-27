@@ -11,7 +11,7 @@ fn split_flip_during_divider_drag(cx: &mut gpui::TestAppContext) {
         "id": "root", "type": "block", "content": { "tab": "active" }
     }));
     let mut tab = super::Tab::new("tb1", "", "p1", "t1");
-    tab.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "split".into());
+    tab.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "split".into(), false);
     view.update_in(cx, |this, window, cx| {
         this.model.add_space("sp1", "", "/tmp", tab);
         this.documents.entry(String::new()).or_default().available = true;
