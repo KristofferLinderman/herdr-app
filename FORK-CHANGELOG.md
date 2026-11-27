@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 25) · 2026-11-27
+
+- Flipping two of three or more side-by-side panes now flips only that pair: three columns become one column plus the pair stacked in the other half. Flip the same pair again to get the original layout and sizes back.
+
 ### 0.1.18.fork (Build 22) · 2026-11-26 · local rebuild
 
 - Custom Settings → Updates now shows the fork’s build history under **Fork changelog**. Built-in Settings uses the upstream view.
