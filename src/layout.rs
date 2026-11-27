@@ -680,16 +680,48 @@ impl Node {
         }
     }
 
-    /// Flips the smallest split containing both panes, preserving child order and sizes.
-    pub fn flip_split(&mut self, from: &str, to: &str) {
-        let (Some(from), Some(to)) = (self.path_to(from), self.path_to(to)) else { return };
-        let Some((split, _)) = from.iter().zip(&to).take_while(|(a, b)| a == b).last() else { return };
-        let Some(node) = self.find_mut(split) else { return };
+    /// Flips a pane pair. Adjacent siblings in a split of three or more are grouped
+    /// in place (as `group`) and only the group runs along the other axis: with three,
+    /// the group and the other pane get half each; with more, the group keeps the pair's
+    /// share. Otherwise the smallest split containing both flips, keeping order and sizes.
+    /// Returns the split as it was before grouping, so the pair can flip back.
+    pub fn flip_split(&mut self, from: &str, to: &str, group: String) -> Option<Node> {
+        let (a, b) = (self.path_to(from)?, self.path_to(to)?);
+        let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        let split = a.get(common.checked_sub(1)?)?.clone();
+        let siblings = a.len() == common + 1 && b.len() == common + 1;
+        let node = self.find_mut(&split)?;
+        let axis = node.axis()?;
+        let before = node.clone();
+        let children = node.children_mut()?;
+        let i = children.iter().position(|n| n.id == from);
+        let j = children.iter().position(|n| n.id == to);
+        if let (true, Some(i), Some(j)) = (siblings && children.len() > 2, i, j)
+            && i.abs_diff(j) == 1
+        {
+            let lo = i.min(j);
+            let weight = |n: &Node| match n.size {
+                Some(Size::Weight { weight }) => weight,
+                _ => 1.0,
+            };
+            let share = weight(&children[lo]) + weight(&children[lo + 1]);
+            let three = children.len() == 3;
+            let pair: Vec<Node> = children.drain(lo..lo + 2).map(|n| Node { size: None, ..n }).collect();
+            let flipped = if axis == Axis::Row { Axis::Column } else { Axis::Row };
+            let mut wrapper = Node::container(group, flipped, pair);
+            wrapper.size = Some(Size::Weight { weight: if three { 1.0 } else { share } });
+            children.insert(lo, wrapper);
+            if three {
+                children[1 - lo].size = Some(Size::Weight { weight: 1.0 });
+            }
+            return Some(before);
+        }
         node.kind = match &mut node.kind {
             Kind::Row { children } => Kind::Column { children: std::mem::take(children) },
             Kind::Column { children } => Kind::Row { children: std::mem::take(children) },
-            _ => return,
+            _ => return None,
         };
+        None
     }
 
     /// Swaps two nodes' places in the tree (sizes stay with the places).

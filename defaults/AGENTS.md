@@ -639,9 +639,14 @@ The main ones:
   `pane.swap {target}` trades the places of `pane` (default: the focused one) and
   `target`, another pane of the same tab; give `direction` or `target`, not both.
   A swap moves panes, not focus: the focused pane stays focused in its new place.
-  `pane.flip_split` targets a visible neighbor like `pane.swap {direction}` and
-  flips the smallest split containing both. Left-to-right becomes top-to-bottom
-  (or vice versa). Panes keep their order, focus, and any nested splits.
+  `pane.flip_split` targets a visible neighbor like `pane.swap {direction}`.
+  Two neighbors in a split of three or more are grouped in place and only the pair
+  flips: with three, the pair and the other pane get half each; with more, the pair
+  keeps its combined share. Flipping the same pair again restores the original split
+  and sizes, unless that split was resized or edited since (or Herdr restarted); then
+  the pair flips within its group. Otherwise it flips the smallest split containing
+  both. Left-to-right becomes top-to-bottom (or vice versa). Panes keep their order,
+  focus, and any nested splits.
   Omit `direction` when exactly two panes are visible in the active tab.
   Release any divider you're dragging before flipping a split.
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that

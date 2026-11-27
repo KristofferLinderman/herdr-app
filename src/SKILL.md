@@ -89,8 +89,10 @@ the same tab. Give `direction` or `target`, not both. Focus stays with the same 
 herdr-app do pane.swap '{"pane":"p12","target":"p14"}'
 ```
 
-`pane.flip_split {pane?, direction?}` targets a visible neighbor the same way
-and flips the smallest split containing both panes. Pane order, focus, running
+`pane.flip_split {pane?, direction?}` targets a visible neighbor the same way.
+Two neighbors in a split of three or more are grouped and only the pair flips;
+flipping the same pair again restores the split unless it was resized or edited.
+Otherwise it flips the smallest split containing both panes. Pane order, focus, running
 programs and nested splits stay intact, e.g. `herdr-app do pane.flip_split:right`.
 Omit direction to flip the split when exactly two panes are visible in the active tab.
 Release any divider you're dragging before flipping a split.

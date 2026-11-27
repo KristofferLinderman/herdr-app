@@ -71,7 +71,7 @@ export function playSound(sound: string): null;
  * Panes: pane.split {direction: "right" | "down", pane?}, pane.close {pane?}, pane.zoom {pane?}, pane.rename {pane?, name},
  *   pane.resize {direction, pane?, px?},
  *   pane.focus {pane | terminal}, pane.go {direction}, pane.swap {pane?, direction | target},
- *   pane.flip_split {pane?, direction?} (flip the smallest split containing a pane and its neighbor; omit direction with exactly two visible panes).
+ *   pane.flip_split {pane?, direction?} (flip a pane and its neighbor: adjacent panes in a wider split flip as a group, again to restore; omit direction with exactly two visible panes).
  *   Pane menus get target { pane, terminal }.
  * Terminals: terminal.open {argv?, folder?, place?: "tab" | "right" | "down"}, terminal.kill {terminal},
  *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a sub-agent, gets one),

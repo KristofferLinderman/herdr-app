@@ -92,6 +92,15 @@ pub struct Model {
     seq: u64,
     /// Where each terminal works now: its repo (worktrees included) and branch.
     pub folder_info: HashMap<String, FolderInfo>,
+    /// Pane pairs grouped by a flip this session, by group id: how to flip them back.
+    flips: HashMap<String, Flip>,
+}
+
+/// A grouping flip: the pair (sorted ids), its split before, and that split right after.
+struct Flip {
+    pair: [String; 2],
+    before: Node,
+    after: Node,
 }
 
 /// Herdr's attention priority: blocked > done > working > idle > nothing.
@@ -399,10 +408,38 @@ impl Model {
         Ok(())
     }
 
+    /// Flips a pane pair (see `Node::flip_split`). Flipping a grouped pair again restores
+    /// the split it was grouped from, while that split hasn't been resized or edited since.
     pub fn flip_split(&mut self, from: &str, to: &str) {
-        if let Some(tab) = self.tab_of_mut(from) {
-            tab.root.flip_split(from, to);
+        let mut pair = [from.to_owned(), to.to_owned()];
+        pair.sort();
+        let restore = self.tab_of(from).and_then(|tab| {
+            let group = tab.root.parent_of(from)?;
+            let flip = self.flips.get(&group.id)?;
+            if flip.pair != pair || tab.root.parent_of(to)?.id != group.id {
+                return None;
+            }
+            // Its own size belongs to its parent's split, which may have changed freely.
+            let split = tab.root.parent_of(&group.id)?;
+            (Node { size: flip.after.size, ..split.clone() } == flip.after)
+                .then(|| (group.id.clone(), Node { size: split.size, ..flip.before.clone() }))
+        });
+        if let Some((group, before)) = restore {
+            self.flips.remove(&group);
+            if let Some(tab) = self.tab_of_mut(from)
+                && let Some(split) = tab.root.find_mut(&before.id)
+            {
+                *split = before;
+            }
+            return;
         }
+        let machine = self.space_of(from).and_then(|s| s.machine.clone());
+        let group = self.fresh_id_on("s", machine.as_deref());
+        let Some(tab) = self.tab_of_mut(from) else { return };
+        let Some(before) = tab.root.flip_split(from, to, group.clone()) else { return };
+        let Some(after) = tab.root.find(&before.id).cloned() else { return };
+        self.flips.retain(|id, _| self.spaces.iter().flat_map(|s| &s.tabs).any(|t| t.root.find(id).is_some()));
+        self.flips.insert(group, Flip { pair, before, after });
     }
 
     /// Removes a pane. Returns what else closed: the tab, and the space if it was its last.
@@ -1002,6 +1039,105 @@ mod tests {
         let root = &m.active_tab().unwrap().root;
         assert_eq!(root.axis(), Some(Axis::Row));
         assert_eq!(root.parent_of("x2").unwrap().axis(), Some(Axis::Row));
+    }
+
+    /// One tab with panes x1..xn side by side (or stacked), weights as given.
+    fn flat_panes(axis: Axis, weights: &[f32]) -> Model {
+        use crate::layout::Size;
+
+        let mut m = model_with_one();
+        for i in 2..=weights.len() {
+            m.split(&format!("x{}", i - 1), axis, &format!("x{i}"), &format!("t{i}"));
+        }
+        let root = &mut m.tab_of_mut("x1").unwrap().root;
+        for (i, w) in weights.iter().enumerate() {
+            root.find_mut(&format!("x{}", i + 1)).unwrap().size = Some(Size::Weight { weight: *w });
+        }
+        m.focus_pane("x2");
+        m
+    }
+
+    fn weight(n: &Node) -> f32 {
+        match n.size {
+            Some(crate::layout::Size::Weight { weight }) => weight,
+            _ => 1.0,
+        }
+    }
+
+    #[test]
+    fn flipping_two_of_three_columns_groups_the_pair_and_flips_back() {
+        let mut m = flat_panes(Axis::Row, &[3.0, 1.0, 2.0]);
+        let original = m.active_tab().unwrap().root.clone();
+
+        m.flip_split("x2", "x3");
+        let root = &m.active_tab().unwrap().root;
+        assert_eq!(root.axis(), Some(Axis::Row), "the outer split stays side by side");
+        let [left, group] = root.children() else { panic!("two halves: {root:?}") };
+        assert_eq!(left.id, "x1");
+        assert_eq!((weight(left), weight(group)), (1.0, 1.0), "half each, despite the old widths");
+        assert_eq!(group.axis(), Some(Axis::Column));
+        let ids: Vec<_> = group.children().iter().map(|n| (n.id.as_str(), weight(n))).collect();
+        assert_eq!(ids, [("x2", 1.0), ("x3", 1.0)], "B above C, equal");
+        assert_eq!(m.focused_pane().as_deref(), Some("x2"));
+
+        m.flip_split("x2", "x3");
+        assert_eq!(m.active_tab().unwrap().root, original, "the exact widths come back");
+        assert_eq!(m.focused_pane().as_deref(), Some("x2"));
+    }
+
+    #[test]
+    fn flipping_toward_the_earlier_pane_keeps_tree_order() {
+        let mut m = flat_panes(Axis::Row, &[1.0, 1.0, 1.0]);
+        m.focus_pane("x3");
+        m.flip_split("x3", "x2");
+        let root = &m.active_tab().unwrap().root;
+        let ids: Vec<_> = root.children()[1].children().iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["x2", "x3"]);
+        assert_eq!(m.focused_pane().as_deref(), Some("x3"));
+    }
+
+    #[test]
+    fn resizing_after_a_grouping_flip_rotates_the_group_instead_of_restoring() {
+        use crate::layout::Size;
+
+        for resized in ["x1", "x3"] {
+            let mut m = flat_panes(Axis::Row, &[3.0, 1.0, 2.0]);
+            m.flip_split("x2", "x3");
+            let group = m.active_tab().unwrap().root.children()[1].id.clone();
+            m.tab_of_mut("x1").unwrap().root.find_mut(resized).unwrap().size = Some(Size::Weight { weight: 0.7 });
+
+            m.flip_split("x2", "x3");
+            let root = &m.active_tab().unwrap().root;
+            assert_eq!(root.children().len(), 2, "still grouped after resizing {resized}");
+            let g = root.find(&group).unwrap();
+            assert_eq!(g.axis(), Some(Axis::Row), "B/C side by side within the group");
+            assert_eq!(weight(g), 1.0, "the group keeps its share");
+        }
+    }
+
+    #[test]
+    fn flipping_two_of_four_keeps_the_others_and_the_pairs_share() {
+        let mut m = flat_panes(Axis::Column, &[1.0, 1.0, 1.0, 1.0]);
+        let original = m.active_tab().unwrap().root.clone();
+        m.flip_split("x2", "x3");
+        let rows = m.active_tab().unwrap().root.parent_of("x1").unwrap();
+        assert_eq!(rows.axis(), Some(Axis::Column));
+        let shares: Vec<_> = rows.children().iter().map(weight).collect();
+        assert_eq!(shares, [1.0, 2.0, 1.0]);
+        assert_eq!(rows.children()[1].axis(), Some(Axis::Row), "rows flip to side by side");
+        m.flip_split("x3", "x2");
+        assert_eq!(m.active_tab().unwrap().root, original);
+    }
+
+    #[test]
+    fn flipping_across_branches_flips_the_smallest_common_split() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Row, "x2", "t2");
+        m.split("x2", Axis::Column, "x3", "t3");
+        m.flip_split("x1", "x2");
+        let root = &m.active_tab().unwrap().root;
+        assert_eq!(root.axis(), Some(Axis::Column), "A on top");
+        assert_eq!(root.children()[1].axis(), Some(Axis::Column), "B/C keep their stack below");
     }
 
     #[test]

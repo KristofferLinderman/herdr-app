@@ -289,7 +289,7 @@ Swap a pane (default: the focused one) with its neighbor in a direction, or with
 
 ## `pane.flip_split`
 
-Flip the smallest split containing a pane (default: the focused one) and its neighbor: left, right, up or down. Omit direction when exactly two panes are visible in the active tab.
+Flip a pane (default: the focused one) and its neighbor: left, right, up or down. Adjacent panes in a split of three or more are grouped and only the pair flips; flipping the same pair again restores the split while it is unchanged. Otherwise the smallest split containing both flips. Omit direction when exactly two panes are visible in the active tab.
 
 | Argument | Required |
 |---|---|
