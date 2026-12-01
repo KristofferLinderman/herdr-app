@@ -74,3 +74,35 @@ test("a settings.json that can't be read, or an edit that throws, says why", asy
   expect(disk.writes).toBe(0);
   expect(thrown.toasts).toEqual([{ title: "Cannot read settings.json", body: "no such section", level: "error" }]);
 });
+
+
+test("OpenCode controls edit one CLI setting and refresh without touching Herdr preferences", async () => {
+  const source = await readFile(new URL("../defaults/frame/opencode-settings/main.js", import.meta.url), "utf8");
+  const calls: string[][] = [];
+  const row = { path: ["session", "timestamps"], kind: "text", value: "footer", revision: "rev", category: "Session" };
+  const exec = async (binary: string, args: string[], options: { cwd: string }) => {
+    expect(binary).toBe("fork-oc");
+    expect(options.cwd).toBe("/fixture/project");
+    calls.push(args);
+    return { code: 0, stdout: JSON.stringify({ version: 1, rows: [row] }), stderr: "" };
+  };
+  const names = [...source.matchAll(/^import \{([^}]*)\}/gm)].flatMap(m => m[1].split(",").map(n => n.trim()));
+  const bindings: Record<string, unknown> = {
+    View: class {}, exec, checking: () => false, props: () => ({ binary: "fork-oc" }),
+    spaces: () => [], focused: () => ({ cwd: "/fixture/project" }),
+    InputState: { new: () => ({ on() {}, focus() {} }) },
+  };
+  const View = new Function(...names, source.replace(/^import .*;\n/gm, "").replace("export default class", "return class"))(...names.map(name => bindings[name]));
+  let task: Promise<void> | undefined;
+  const cx = { notify() {}, focus_handle: () => ({}), spawn: (f: (cx: object) => Promise<void>) => { task = f(cx); } };
+  const view = new View();
+  view.init({}, cx);
+  await task;
+  view.save(view.rows[0], "header", cx);
+  await task;
+  expect(calls).toEqual([
+    ["tui-settings", "list"],
+    ["tui-settings", "set", JSON.stringify(row.path), '"header"', "--expected", "rev"],
+    ["tui-settings", "list"],
+  ]);
+});

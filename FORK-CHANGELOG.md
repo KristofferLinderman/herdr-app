@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 30) · 2026-12-01
+
+- Open the graphical OpenCode TUI settings from Herdr Settings or with Cmd+Shift+Comma. Reusing the shortcut focuses the same window.
+
 ### 0.1.18.fork (Build 29) · 2026-11-27
 
 - Splits are always tidied (a row inside a row merges into it after every change); the `pane_layout_model` setting and its Tidy on flip and Halves options are gone.

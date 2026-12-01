@@ -245,6 +245,11 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
+                "exec" if first == "opencode" && a.get(1).map(from_host) == Some(json!(["tui-settings", "list"])) => {
+                    let row = json!({"path":["session","timestamps"], "category":"Session", "title":"Timestamp layout",
+                        "description":"Where timestamps appear", "value":"footer", "values":["footer","header","divider"]});
+                    Some(json!({"code":0, "stdout":json!({"version":1,"rows":[row],"pluginCatalog":true}).to_string(), "stderr":""}))
+                }
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
@@ -1462,6 +1467,20 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         context.update(|window, cx| { window.replace_root(cx, |_, _| Empty); });
         context.deactivate_window();
     }
+}
+
+#[gpui::test]
+fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let mut values = fixture(true, props(), updates("source", "current"));
+    values.insert("checking".into(), json!(true));
+    let tree = describe_with_values(cx, &staged, "frame/opencode-settings", values, Some(r#"
+        this.rows = [{path:["session","timestamps"], category:"Session", title:"Timestamp layout",
+            description:"Where timestamps appear", values:["footer","header"], labels:["Footer","Header"], value:"footer", overridden:true}];
+        this.editing = this.rows[0];
+    "#)).unwrap();
+    assert!(tree.contains("Timestamp layout") && tree.contains("Footer") && tree.contains("Reset"), "{tree}");
 }
 
 #[gpui::test]

@@ -488,6 +488,7 @@ pub struct AppWindow {
     /// Whether the last sync showed the tab, to hand it the keyboard back when a stack shows it again.
     tab_shown: bool,
     pane_history: Vec<String>,
+    tui_settings_window: Option<WindowHandle<ShellRoot>>,
     window_active: bool,
     /// The system's appearance; a layout with a light and a dark theme follows it.
     system_dark: bool,
@@ -608,6 +609,7 @@ impl AppWindow {
             window_terminal: None,
             tab_shown: true,
             pane_history: Vec::new(),
+            tui_settings_window: None,
             window_active: true,
             system_dark: is_dark(window.appearance()),
             file_events,
@@ -3830,6 +3832,37 @@ impl AppWindow {
                 let spec = json!({ "mod": "frame-feedback", "kind": "window", "key": "feedback", "width": 680,
                     "props": { "message": Self::owned(a, "message").unwrap_or_default(), "from": from, "layout": self.layout_name } });
                 self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+                return;
+            }
+            "opencode.settings" => {
+                if let Some(handle) = self.tui_settings_window
+                    && handle.update(cx, |_, window, _| window.activate_window()).is_ok()
+                {
+                    return;
+                }
+                let Some(runtime) = self.runtime.clone() else { return self.fail("mod runtime unavailable") };
+                let Some(folder) = self.view_mod("frame-opencode-settings") else { return self.fail("OpenCode settings mod missing") };
+                let dir = folder.dir.clone();
+                let options = WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(900.), px(650.)), cx))),
+                    titlebar: Some(TitlebarOptions { title: Some("OpenCode TUI Settings".into()), ..Default::default() }),
+                    ..Default::default()
+                };
+                match cx.open_window(options, |window, cx| {
+                    mods::prepare_load(&Instance { name: "frame-opencode-settings".into(), props: json!({ "binary": crate::update::FORK_AGENT }) });
+                    let root = runtime.load(dir, window, cx);
+                    let closing = root.downgrade();
+                    window.on_window_should_close(cx, move |window, cx| {
+                        if let Some(root) = closing.upgrade() {
+                            runtime.close_now(&root, Instant::now() + Duration::from_millis(250), window, cx);
+                        }
+                        true
+                    });
+                    root
+                }) {
+                    Ok(handle) => self.tui_settings_window = Some(handle),
+                    Err(error) => return self.fail(format!("Cannot open OpenCode settings: {error}")),
+                }
                 return;
             }
             "app.settings" => {
@@ -7106,6 +7139,35 @@ mod tests {
         assert!(!pane_focused(cx), "hidden, the pane can't hold the keyboard");
         select("main", cx);
         assert!(pane_focused(cx));
+    }
+
+    #[test]
+    fn graphical_tui_settings_reuse_a_native_window() {
+        in_own_process("graphical_tui_settings_window_lifecycle");
+    }
+
+    #[gpui::test]
+    fn graphical_tui_settings_window_lifecycle(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("graphical_tui_settings_window_lifecycle") { return; }
+        let (view, cx) = open_window(cx, "unused", "", json!({
+            "id": "root", "type": "block", "content": { "tab": "active" }
+        }));
+        // This contract is window ownership. The companion render test covers the actual mod; never exec a local CLI here.
+        let entry = view.read_with(cx, |this, _| this.view_mod("frame-opencode-settings").unwrap().dir.join("main.js"));
+        std::fs::write(entry, "import { View, div } from 'gpui-kit'; export default class extends View { render() { return div(); } }").unwrap();
+        let open = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.run("opencode.settings", json!({}), window, cx);
+            this.tui_settings_window.unwrap()
+        }));
+        let first = open(cx);
+        let again = open(cx);
+        assert_eq!(first.window_id(), again.window_id());
+        first.update(cx, |_, window, _| window.remove_window()).unwrap();
+        cx.run_until_parked();
+        let reopened = open(cx);
+        assert_ne!(first.window_id(), reopened.window_id());
+        reopened.update(cx, |_, window, _| window.remove_window()).unwrap();
     }
 
     #[test]

@@ -1,5 +1,7 @@
 # herdr-app: drive the person's window
 
+`opencode.settings` opens or focuses graphical OpenCode TUI settings (macOS: Cmd+Shift+,).
+
 Herdr shows spaces, tabs and panes. herdr-core (`hc`) runs their terminals
 and keeps them alive when the window closes. Use `herdr-app` only to change
 what the person sees. For starting, reading, messaging, waiting on or cleaning

@@ -46,6 +46,7 @@ const SHIPPED_MACOS_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.macos.json"),
     include_str!("keys/shipped/v0.1.5-keys.macos.json"),
     include_str!("keys/shipped/v0.1.15-keys.macos.json"),
+    include_str!("keys/shipped/v0.1.18-fork-keys.macos.json"),
 ];
 
 #[derive(serde::Deserialize)]
@@ -376,7 +377,7 @@ mod tests {
     fn mac_shifted_punctuation_matches_existing_keys_files() {
         use gpui::{KeybindingKeystroke, Keystroke};
         let bindings = super::parse(include_str!("../defaults/keys.macos.json")).unwrap();
-        for (base, shifted) in [("]", "}"), ("[", "{")] {
+        for (base, shifted) in [("]", "}"), ("[", "{"), (",", "<")] {
             let event = Keystroke {
                 unshifted_key: Some(base.into()),
                 ..Keystroke::parse(&format!("cmd-{shifted}")).unwrap()
