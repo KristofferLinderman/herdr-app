@@ -1476,11 +1476,18 @@ fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut 
     let mut values = fixture(true, props(), updates("source", "current"));
     values.insert("checking".into(), json!(true));
     let tree = describe_with_values(cx, &staged, "frame/opencode-settings", values, Some(r#"
-        this.rows = [{path:["session","timestamps"], category:"Session", title:"Timestamp layout",
-            description:"Where timestamps appear", values:["footer","header"], labels:["Footer","Header"], value:"footer", overridden:true}];
-        this.editing = this.rows[0];
+        this.category = "Appearance";
+        this.rows = [
+            {path:["theme","mode"], category:"Appearance", title:"Color mode", description:"Color scheme",
+                values:["system","dark","light"], labels:["follow system","dark","light"], value:"system", overridden:true},
+            {path:["cursor","style"], category:"Cursor", title:"Cursor shape", description:"Shape",
+                values:["default","block","line","underline"], value:"block"},
+        ];
+        this.editing = this.rows[1];
     "#)).unwrap();
-    assert!(tree.contains("Timestamp layout") && tree.contains("Footer") && tree.contains("Reset"), "{tree}");
+    assert!(tree.contains("FollowSystem") && tree.contains("Dark") && tree.contains("Light"), "{tree}");
+    assert!(tree.contains("CURSOR") && tree.contains("Underline") && tree.contains("Reset"), "{tree}");
+    assert!(!tree.contains("nav-Cursor"), "Cursor belongs inside Appearance");
 }
 
 #[gpui::test]

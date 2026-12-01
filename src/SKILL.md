@@ -1,6 +1,6 @@
 # herdr-app: drive the person's window
 
-`opencode.settings` opens or focuses graphical OpenCode TUI settings (macOS: Cmd+Shift+,). Escape dismisses an active editor first, then closes the settings window.
+`opencode.settings` opens or focuses the in-app OpenCode TUI settings dialog (macOS: Cmd+Shift+,). Escape dismisses an active editor first, then closes the settings dialog.
 
 Herdr shows spaces, tabs and panes. herdr-core (`hc`) runs their terminals
 and keeps them alive when the window closes. Use `herdr-app` only to change

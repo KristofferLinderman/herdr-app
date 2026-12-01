@@ -716,7 +716,7 @@ The main ones:
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
-- `opencode.settings` opens or focuses a separate graphical OpenCode TUI settings window (macOS: Cmd+Shift+,). It uses the fork CLI’s `tui-settings` command; `Cmd+,` keeps opening Herdr Settings. Escape dismisses an active editor first, then closes the settings window.
+- `opencode.settings` opens or focuses the graphical OpenCode TUI dialog inside Herdr, sized like personal Settings (macOS: Cmd+Shift+,). It uses the fork CLI’s `tui-settings` command; `Cmd+,` keeps opening Herdr Settings. Escape dismisses an active editor first, then closes the settings dialog.
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;

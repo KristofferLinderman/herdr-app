@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 32) · 2026-12-01
+
+- OpenCode TUI Settings opens inside Herdr at the personal Settings size. Related settings share pages, short choice lists use segmented buttons, and sidebar selection no longer shifts rows.
+
 ### 0.1.18.fork (Build 31) · 2026-12-01
 
 - OpenCode TUI Settings uses the same sidebar, typography, rows and controls as Herdr Settings. Press Escape to cancel an edit or close the settings window.
