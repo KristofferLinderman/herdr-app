@@ -377,6 +377,33 @@ struct Watched {
     programs: Option<SystemTime>,
 }
 
+struct TuiSettingsWindow {
+    root: Entity<ShellRoot>,
+    runtime: Rc<ShellRuntime>,
+}
+
+impl TuiSettingsWindow {
+    fn close_mod(&self, window: &mut Window, cx: &mut App) {
+        self.runtime.close_now(&self.root, Instant::now() + Duration::from_millis(250), window, cx);
+    }
+}
+
+impl Render for TuiSettingsWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_rem_size(px(settings::ui_font_size()));
+        div().size_full().font_family(settings::get().ui_font_family.clone())
+            // Editors handle Escape first. Only an unhandled Escape dismisses the window.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && event.keystroke.modifiers == Modifiers::default() {
+                    this.close_mod(window, cx);
+                    window.remove_window();
+                    cx.stop_propagation();
+                }
+            }))
+            .child(self.root.clone())
+    }
+}
+
 pub struct AppWindow {
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -488,7 +515,7 @@ pub struct AppWindow {
     /// Whether the last sync showed the tab, to hand it the keyboard back when a stack shows it again.
     tab_shown: bool,
     pane_history: Vec<String>,
-    tui_settings_window: Option<WindowHandle<ShellRoot>>,
+    tui_settings_window: Option<WindowHandle<TuiSettingsWindow>>,
     window_active: bool,
     /// The system's appearance; a layout with a light and a dark theme follows it.
     system_dark: bool,
@@ -3851,14 +3878,13 @@ impl AppWindow {
                 match cx.open_window(options, |window, cx| {
                     mods::prepare_load(&Instance { name: "frame-opencode-settings".into(), props: json!({ "binary": crate::update::FORK_AGENT }) });
                     let root = runtime.load(dir, window, cx);
-                    let closing = root.downgrade();
+                    let view = cx.new(|_| TuiSettingsWindow { root, runtime });
+                    let closing = view.downgrade();
                     window.on_window_should_close(cx, move |window, cx| {
-                        if let Some(root) = closing.upgrade() {
-                            runtime.close_now(&root, Instant::now() + Duration::from_millis(250), window, cx);
-                        }
+                        let _ = closing.update(cx, |this, cx| this.close_mod(window, cx));
                         true
                     });
-                    root
+                    view
                 }) {
                     Ok(handle) => self.tui_settings_window = Some(handle),
                     Err(error) => return self.fail(format!("Cannot open OpenCode settings: {error}")),
@@ -7155,7 +7181,7 @@ mod tests {
         }));
         // This contract is window ownership. The companion render test covers the actual mod; never exec a local CLI here.
         let entry = view.read_with(cx, |this, _| this.view_mod("frame-opencode-settings").unwrap().dir.join("main.js"));
-        std::fs::write(entry, "import { View, div } from 'gpui-kit'; export default class extends View { render() { return div(); } }").unwrap();
+        std::fs::write(entry, "import { View, div } from 'gpui-kit'; import { Input, InputState } from 'gpui-base'; export default class extends View { init() { this.search = InputState.new(); this.search.focus(); } render() { return div().child(Input.new(this.search)); } }").unwrap();
         let open = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| view.update(cx, |this, cx| {
             this.run("opencode.settings", json!({}), window, cx);
             this.tui_settings_window.unwrap()
@@ -7163,8 +7189,11 @@ mod tests {
         let first = open(cx);
         let again = open(cx);
         assert_eq!(first.window_id(), again.window_id());
-        first.update(cx, |_, window, _| window.remove_window()).unwrap();
-        cx.run_until_parked();
+        let mut settings = gpui::VisualTestContext::from_window(first.into(), cx);
+        settings.run_until_parked();
+        settings.simulate_keystrokes("escape");
+        settings.run_until_parked();
+        assert!(first.update(cx, |_, _, _| ()).is_err(), "Escape closes only the settings window");
         let reopened = open(cx);
         assert_ne!(first.window_id(), reopened.window_id());
         reopened.update(cx, |_, window, _| window.remove_window()).unwrap();

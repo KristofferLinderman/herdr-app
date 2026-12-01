@@ -1,9 +1,18 @@
-import { View, div } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState, Popup, Scrollbar } from "gpui-base";
 import { checking, exec, focused, home, props, spaces, theme } from "herdr";
 
 const display = (value) => value === undefined ? "Default" : typeof value === "string" ? value : JSON.stringify(value);
 const idOf = (row) => JSON.stringify(row.path);
+
+// The same bundled assets used by Herdr Settings, including in a stock profile.
+const sectionIcon = (category) => {
+  if (["Appearance", "Project appearance", "Cursor"].includes(category)) return "palette";
+  if (["Shortcuts", "Input"].includes(category)) return "keyboard";
+  if (["Attention", "Alerts"].includes(category)) return "bell";
+  if (category.startsWith("Shared")) return "server";
+  return "shield";
+};
 
 export default class OpenCodeSettings extends View {
   init(_props, cx) {
@@ -85,15 +94,21 @@ export default class OpenCodeSettings extends View {
     }
   }
 
-  button(t, id, label, action, selected = false, accessible = label) {
-    return div().id(id).role("button").accessibility_label(accessible).tab_index(0).px(10).py(5).rounded(6).cursor_pointer()
+  clickable(el, t, id, label, action) {
+    return el.id(id).role("button").accessibility_label(label).tab_index(0).cursor_pointer()
       .focus((el) => el.border_1().border_color(t.accent))
       .on_key_down((e, cx) => {
         if (e.key !== "enter" && e.key !== "return" && e.key !== "space") return;
         action(cx); cx.stop_propagation();
       })
-      .bg(selected ? t.accent : t.raised).text_color(selected ? t.accent_foreground : t.foreground)
-      .hover((el) => el.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => action(cx)).child(div().max_w(240).truncate().child(label));
+      .on_click((_e, cx) => action(cx));
+  }
+
+  button(t, id, label, action, accessible = label) {
+    return this.clickable(div(), t, id, accessible, action)
+      .px(12).py(5).rounded(7).border_1().border_color(t.border).bg(t.raised)
+      .text_size(13).text_color(t.foreground).hover((el) => el.bg(t.hover))
+      .child(div().max_w(240).truncate().child(label));
   }
 
   control(t, row) {
@@ -103,22 +118,33 @@ export default class OpenCodeSettings extends View {
     const label = row.labels?.[index] ?? display(row.value);
     if (row.readonly) return div().text_color(t.dim).child(label);
     if (row.values?.length === 2 && row.values.every((v) => typeof v === "boolean")) {
-      return this.button(t, id, row.value === undefined ? "Default" : row.value ? "On" : "Off",
-        (cx) => this.save(row, !row.value, cx), row.value === true, row.title + ": " + label);
+      const on = row.value === true;
+      return this.clickable(div(), t, id, row.title + ": " + label, (cx) => this.save(row, !on, cx))
+        .role("switch").w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
+        .when(on, (el) => el.justify_end())
+        .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
     }
-    const trigger = this.button(t, id, row.values ? label + " ▾" : label || "Edit…", (cx) => this.edit(row, cx), false, row.title + ": " + label);
+    const trigger = this.button(t, id, row.values ? label + " ▾" : label || "Edit…", (cx) => this.edit(row, cx), row.title + ": " + label);
     if (row.values) return Popup.new("choices-" + id, trigger).when(open, (popup) => popup.content(
-      v_flex().id("options-" + id).max_h(280).overflow_y_scrollbar().min_w(160).p(4).gap(2).bg(t.surface)
+      v_flex().id("options-" + id).max_h(280).overflow_y_scrollbar().min_w(160).p(4)
+        .rounded(8).border_1().border_color(t.border).bg(t.background)
         .on_mouse_down_out((_e, cx) => { this.editing = null; cx.notify(); })
-        .children(row.values.map((value, i) => this.button(t, id + "-" + i, row.labels?.[i] ?? display(value),
-          (cx) => this.save(row, value, cx), i === index))),
+        .children(row.values.map((value, i) => {
+          const text = row.labels?.[i] ?? display(value);
+          return this.clickable(h_flex(), t, id + "-" + i, text, (cx) => this.save(row, value, cx))
+            .items_center().gap(8).px(10).py(5).rounded(6).hover((el) => el.bg(t.hover))
+            .child(div().flex_1().text_size(13).text_color(t.foreground).child(text))
+            .when(i === index, (el) => el.child(svg("frame/settings/check.svg").size(12).text_color(t.accent)));
+        })),
     ));
     if (!open && row.step && typeof row.value === "number") {
       const step = (direction, cx) => this.save(row, Math.max(row.min, Math.min(row.max, Number((row.value + direction * row.step).toFixed(8)))), cx);
-      return h_flex().gap(4)
-        .child(this.button(t, id + "-less", "−", (cx) => step(-1, cx)))
-        .child(trigger)
-        .child(this.button(t, id + "-more", "+", (cx) => step(1, cx)));
+      const part = (key, width, text, accessible, action) => this.clickable(div(), t, id + key, accessible, action)
+        .w(width).h(28).flex().items_center().justify_center().text_color(t.muted).hover((el) => el.bg(t.hover)).child(text);
+      return h_flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.raised).overflow_hidden()
+        .child(part("-less", 28, "−", "Decrease " + row.title, (cx) => step(-1, cx)))
+        .child(part("-value", 54, label, "Edit " + row.title, (cx) => this.edit(row, cx)))
+        .child(part("-more", 28, "+", "Increase " + row.title, (cx) => step(1, cx)));
     }
     if (!open) return trigger;
     return v_flex().gap(4).w(240)
@@ -137,7 +163,7 @@ export default class OpenCodeSettings extends View {
     const visible = this.rows.filter((row) => this.query
       ? [row.title, row.category, row.description, ...row.path, ...(row.keywords ?? [])].join(" ").toLowerCase().includes(this.query)
       : row.category === this.category);
-    return h_flex().id("oc-tui-settings").size_full().track_focus(this.handle).bg(t.background).text_color(t.foreground).text_size(13)
+    return h_flex().id("oc-tui-settings").size_full().track_focus(this.handle).bg(t.popover).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (!this.editing) return;
         if (!this.recording) {
@@ -153,29 +179,37 @@ export default class OpenCodeSettings extends View {
         }
         this.input.focus(); cx.stop_propagation(); cx.notify();
       })
-      .child(v_flex().w(180).h_full().flex_none().p(10).gap(3).bg(t.surface)
-        .child(div().px(8).py(10).text_size(16).font_semibold().child("OpenCode TUI"))
-        .child(div().id("oc-categories").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(3)
-          .children(categories.map((category) => this.button(t, "nav-" + category, category, (cx) => {
-            this.category = category; this.editing = null; this.recording = false; this.search.set_value(""); cx.notify();
-          }, !this.query && category === this.category)))))
+      .child(v_flex().w(190).h_full().flex_none().p(10).gap(2).border_r(1).border_color(t.border)
+        .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().child("OpenCode TUI"))
+        .child(div().id("oc-categories").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(2)
+          .children(categories.map((category) => {
+            const on = !this.query && category === this.category;
+            return this.clickable(h_flex(), t, "nav-" + category, category, (cx) => {
+              this.category = category; this.editing = null; this.recording = false;
+              this.search.set_value(""); this.handle.focus(); cx.notify();
+            }).gap(10).px(10).py(7).items_center().rounded(7)
+              .when(on, (el) => el.bg(t.raised)).hover((el) => el.bg(t.raised))
+              .child(svg("frame/settings/" + sectionIcon(category) + ".svg").size(15).text_color(on ? t.accent : t.dim))
+              .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(category));
+          }))))
         .child(this.button(t, "refresh", this.busy ? "Working…" : "Refresh", (cx) => this.request(["list"], cx))))
-      .child(v_flex().flex_1().min_w(0).h_full().p(20).gap(10)
-        .child(Input.new(this.search).h(32).text_color(t.foreground))
-        .child(div().text_size(17).font_semibold().child(this.query ? "Search results" : this.category))
-        .child(div().text_size(12).text_color(t.dim).child("Local machine · " + this.directory))
-        .when(Boolean(this.error), (el) => el.child(div().text_color(t.foreground).child("Could not read or save settings. " + this.error)))
-        .when(!this.rows.length && !this.busy, (el) => el.child(div().text_color(t.dim).child("Requires an OpenCode build with the tui-settings command.")))
-        .when(Boolean(this.warning), (el) => el.child(div().text_size(12).text_color(t.dim).child(this.warning)))
-        .when(this.pluginCatalog === false, (el) => el.child(div().text_size(12).text_color(t.dim).child("Plugin controls appear after the updated TUI has loaded plugins in this directory.")))
-        .child(div().id("oc-setting-rows").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(div().relative().flex_1().min_w(0).h_full()
+        .child(div().id("oc-setting-rows").size_full().overflow_y_scroll().child(v_flex().px(28).py(22)
+          .child(Input.new(this.search).h(28).text_color(t.foreground))
+          .child(div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child((this.query ? "Search results" : this.category).toUpperCase()))
+          .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child("Local machine · " + this.directory))
+          .when(Boolean(this.error), (el) => el.child(div().text_color(t.foreground).child("Could not read or save settings. " + this.error)))
+          .when(!this.rows.length && !this.busy, (el) => el.child(div().text_color(t.dim).child("Requires an OpenCode build with the tui-settings command.")))
+          .when(Boolean(this.warning), (el) => el.child(div().text_size(12).text_color(t.dim).child(this.warning)))
+          .when(this.pluginCatalog === false, (el) => el.child(div().text_size(12).text_color(t.dim).child("Plugin controls appear after the updated TUI has loaded plugins in this directory.")))
           .when(!visible.length && this.rows.length > 0, (el) => el.child("No matching settings."))
-          .children(visible.map((row) => h_flex().w_full().py(10).gap(10).items_center().border_b(1).border_color(t.border)
+          .children(visible.map((row) => h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
             .child(v_flex().flex_1().min_w(0).gap(3)
-              .child(div().font_semibold().child(row.title))
-              .child(div().text_size(12).text_color(t.dim).child(row.description))
+              .child(div().text_size(14).text_color(t.foreground).child(row.title))
+              .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(row.description))
               .when(Boolean(row.source || row.readonly), (el) => el.child(div().text_size(12).text_color(t.dim).child(row.readonly || row.source))))
-            .child(this.control(t, row))
-            .when(row.overridden && !row.readonly, (el) => el.child(this.button(t, "reset-" + idOf(row), "Reset", (cx) => this.save(row, undefined, cx))))))));
+            .child(h_flex().flex_none().gap(8).items_center().child(this.control(t, row))
+              .when(row.overridden && !row.readonly, (el) => el.child(this.button(t, "reset-" + idOf(row), "Reset", (cx) => this.save(row, undefined, cx)))))))))
+        .child(Scrollbar.vertical("oc-setting-rows").mode("always").absolute().inset_0()));
   }
 }

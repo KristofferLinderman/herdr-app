@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 31) · 2026-12-01
+
+- OpenCode TUI Settings uses the same sidebar, typography, rows and controls as Herdr Settings. Press Escape to cancel an edit or close the settings window.
+
 ### 0.1.18.fork (Build 30) · 2026-12-01
 
 - Open the graphical OpenCode TUI settings from Herdr Settings or with Cmd+Shift+Comma. Reusing the shortcut focuses the same window.
