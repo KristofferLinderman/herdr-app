@@ -1,3 +1,7 @@
+### 0.1.18.fork (Build 33) · 2026-12-01
+
+- Search Herdr and OpenCode TUI settings from the sidebar. OpenCode opens on Appearance, with distinct page icons and the same Command icon for Shortcuts. Cmd+Shift+Comma opens it directly.
+
 ### 0.1.18.fork (Build 32) · 2026-12-01
 
 - OpenCode TUI Settings opens inside Herdr at the personal Settings size. Related settings share pages, short choice lists use segmented buttons, and sidebar selection no longer shifts rows.

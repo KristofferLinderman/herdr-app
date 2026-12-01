@@ -1476,7 +1476,6 @@ fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut 
     let mut values = fixture(true, props(), updates("source", "current"));
     values.insert("checking".into(), json!(true));
     let tree = describe_with_values(cx, &staged, "frame/opencode-settings", values, Some(r#"
-        this.category = "Appearance";
         this.rows = [
             {path:["theme","mode"], category:"Appearance", title:"Color mode", description:"Color scheme",
                 values:["system","dark","light"], labels:["follow system","dark","light"], value:"system", overridden:true},
@@ -1488,6 +1487,16 @@ fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut 
     assert!(tree.contains("FollowSystem") && tree.contains("Dark") && tree.contains("Light"), "{tree}");
     assert!(tree.contains("CURSOR") && tree.contains("Underline") && tree.contains("Reset"), "{tree}");
     assert!(!tree.contains("nav-Cursor"), "Cursor belongs inside Appearance");
+}
+
+#[gpui::test]
+fn settings_sidebar_search_finds_preferences_across_pages(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let tree = describe(cx, &staged, "frame/settings", true, props(), updates("source", "current"),
+        Some("this.searchQuery = 'terminal weight';")).unwrap();
+    assert!(tree.contains("st-result-look-Terminal font weight"), "{tree}");
+    assert!(!tree.contains("st-result-alerts") && !tree.contains("st-opencode"), "{tree}");
 }
 
 #[gpui::test]

@@ -15,6 +15,16 @@ const SECTIONS = [
   { id: "privacy", title: "Privacy", icon: "shield" },
 ];
 
+// Search destinations use the visible names; opening one uses the same page as the sidebar.
+const SEARCH_ITEMS = {
+  look: ["Layout", "Theme · Light and dark appearance", "Zoom", "Terminal font · Family and size", "Terminal font weight", "Terminal line height", "Terminal cell width", "Terminal scroll speed", "Interface font"],
+  keyboard: ["Option key · Alt or special characters"],
+  machines: ["This computer", "Add a machine · SSH host", "Machine name and connection"],
+  alerts: ["Play sounds", "An agent needs you", "An agent finished"],
+  updates: ["Herdr updates · Check now", "herdr-core updates", "What's new · Release notes"],
+  privacy: ["Usage data · Telemetry", "What we send"],
+};
+
 const LOOKS = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" };
 const APPEARANCES = [
   [null, "System"],
@@ -30,6 +40,12 @@ export default class Settings extends View {
   init(_props, cx) {
     const asked = props()?.section;
     this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
+    this.searchQuery = "";
+    this.searchInput = InputState.new({ placeholder: "Search settings…" });
+    this.searchInput.on("change", (_e, cx) => {
+      this.searchQuery = this.searchInput.value().trim().toLowerCase();
+      cx.notify();
+    });
     this.picking = null; // "font" | "ui_font" while its list is open
     this.filter = "";
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
@@ -885,6 +901,42 @@ export default class Settings extends View {
 
   // ----------------------------------------------------------------------
 
+  selectSection(id, cx) {
+    this.searchQuery = "";
+    this.searchInput.set_value("");
+    this.section = id;
+    this.picking = null;
+    this.machineEdit = null;
+    this.handle.focus();
+    if (id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });
+    cx.notify();
+  }
+
+  searchResults(t) {
+    const words = this.searchQuery.split(/\s+/);
+    const groups = SECTIONS.flatMap((section) => {
+      const items = (SEARCH_ITEMS[section.id] ?? []).filter((item) => {
+        const text = (section.title + " " + item).toLowerCase();
+        return words.every((word) => text.includes(word));
+      });
+      return items.length ? [{ section, items }] : [];
+    });
+    if (!groups.length) return div().text_color(t.dim).child("No matching settings.");
+    return v_flex().gap(12).children(groups.map(({ section, items }) => v_flex()
+      .child(this.heading(t, section.title))
+      .children(items.map((item) => {
+        const open = (_e, cx) => this.selectSection(section.id, cx);
+        return div().id("st-result-" + section.id + "-" + item).role("button").accessibility_label(item)
+          .tab_index(0).cursor_pointer().rounded(6).px(10).py(7)
+          .focus((el) => el.bg(t.hover)).hover((el) => el.bg(t.raised))
+          .on_click(open).on_key_down((e, cx) => {
+            if (e.key !== "enter" && e.key !== "return" && e.key !== "space") return;
+            cx.stop_propagation();
+            open(e, cx);
+          }).child(item);
+      }))));
+  }
+
   render(cx) {
     const t = theme();
     const u = updates();
@@ -897,9 +949,10 @@ export default class Settings extends View {
       .border_r(1)
       .border_color(t.border)
       .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Settings"))
+      .child(div().px(4).pb(8).child(Input.new(this.searchInput).w_full().h(28).text_color(t.foreground)))
       .children(
         SECTIONS.map((s) => {
-          const on = s.id === this.section;
+          const on = !this.searchQuery && s.id === this.section;
           return h_flex()
             .id(`st-s-${s.id}`)
             .gap(10)
@@ -910,14 +963,7 @@ export default class Settings extends View {
             .cursor_pointer()
             .bg(on ? t.raised : "#00000000")
             .hover((st) => st.bg(t.raised))
-            .on_click((_e, cx) => {
-              this.section = s.id;
-              this.picking = null;
-              this.machineEdit = null;
-              this.handle.focus();
-              if (s.id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });
-              cx.notify();
-            })
+            .on_click((_e, cx) => this.selectSection(s.id, cx))
             .child(svg(I(s.icon)).size(15).text_color(on ? t.accent : t.dim))
             .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(s.title))
             .when(s.id === "updates" && waiting, (el) => el.child(div().w(7).h(7).rounded(4).bg(t.accent)));
@@ -954,7 +1000,7 @@ export default class Settings extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(nav.h_full().child(div().flex_1()).child(this.button(t, "st-opencode", "OpenCode TUI Settings…", () => run("opencode.settings"))).child(this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); })))
+      .child(nav.h_full().child(div().flex_1()).child(this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); })))
       .child(
         // A bar that always shows: the pages are taller than the dialog and
         // people should see that they scroll.
@@ -975,7 +1021,7 @@ export default class Settings extends View {
                   .px(28)
                   .py(22)
                   .child(
-                    this.section === "look"
+                    this.searchQuery ? this.searchResults(t) : this.section === "look"
                       ? this.look(t, cx)
                       : this.section === "keyboard"
                         ? this.keyboard(t)

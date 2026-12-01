@@ -24,19 +24,24 @@ function optionLabel(row, index) {
   return value.split(/[ _-]+/).map((word) => word[0].toUpperCase() + word.slice(1)).join("");
 }
 
-// The same bundled assets used by Herdr Settings, including in a stock profile.
-const sectionIcon = (category) => {
-  if (["Appearance", "Project appearance", "Cursor"].includes(category)) return "palette";
-  if (["Shortcuts", "Input"].includes(category)) return "keyboard";
-  if (["Attention", "Alerts"].includes(category)) return "bell";
-  if (category.startsWith("Shared")) return "server";
-  return "shield";
-};
+const pageIcons = new Map([
+  ["Appearance", "frame/settings/palette.svg"],
+  ["Shortcuts", "frame/palette/command.svg"],
+  ["Input", "frame/settings/keyboard.svg"],
+  ["Session", "mods/workspace-chrome/layers.svg"],
+  ["Terminal", "mods/workspace-chrome/terminal.svg"],
+  ["Mini", "mods/workspace-chrome/panel-bottom.svg"],
+  ["Diffs", "mods/workspace-chrome/git-compare.svg"],
+  ["Plugins", "mods/terminals-bar/stack.svg"],
+  ["Debug", "mods/workspace-chrome/search.svg"],
+  ["Alerts", "frame/settings/bell.svg"],
+  ["Shared", "frame/settings/server.svg"],
+]);
 
 export default class OpenCodeSettings extends View {
   init(_props, cx) {
     this.rows = [];
-    this.category = "Session";
+    this.category = "Appearance";
     this.query = "";
     this.search = InputState.new({ placeholder: "Search all settings…" });
     this.search.on("change", (_event, cx) => {
@@ -201,7 +206,7 @@ export default class OpenCodeSettings extends View {
 
   render(cx) {
     const t = theme();
-    const categories = [...new Set(this.rows.map((row) => page(row.category)))];
+    const categories = [...new Set(["Appearance", ...this.rows.map((row) => page(row.category))])];
     const sections = new Map();
     for (const row of this.rows) {
       const match = this.query
@@ -231,6 +236,7 @@ export default class OpenCodeSettings extends View {
       })
       .child(v_flex().w(190).h_full().flex_none().p(10).gap(2).border_r(1).border_color(t.border)
         .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().child("OpenCode TUI"))
+        .child(div().px(4).pb(8).child(Input.new(this.search).w_full().h(28).text_color(t.foreground)))
         .child(div().id("oc-categories").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(2)
           .children(categories.map((category) => {
             const on = !this.query && category === this.category;
@@ -239,13 +245,12 @@ export default class OpenCodeSettings extends View {
               this.search.set_value(""); this.handle.focus(); cx.notify();
             }).gap(10).px(10).py(7).items_center().rounded(7)
               .when(on, (el) => el.bg(t.raised)).hover((el) => el.bg(t.raised))
-              .child(svg("frame/settings/" + sectionIcon(category) + ".svg").size(15).text_color(on ? t.accent : t.dim))
+              .child(svg(pageIcons.get(category) ?? "mods/workspace-chrome/settings.svg").size(15).text_color(on ? t.accent : t.dim))
               .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(category));
           }))))
         .child(this.button(t, "refresh", this.busy ? "Working…" : "Refresh", (cx) => this.request(["list"], cx))))
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("oc-setting-rows").size_full().overflow_y_scroll().child(v_flex().px(28).py(22)
-          .child(Input.new(this.search).h(28).text_color(t.foreground))
           .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child("Local machine · " + this.directory))
           .when(Boolean(this.error), (el) => el.child(div().text_color(t.foreground).child("Could not read or save settings. " + this.error)))
           .when(!this.rows.length && !this.busy, (el) => el.child(div().text_color(t.dim).child("Requires an OpenCode build with the tui-settings command.")))
