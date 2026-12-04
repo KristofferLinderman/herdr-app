@@ -1520,7 +1520,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
 
 #[gpui::test]
 fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
+    cx.update(herdr_shell::init);
     let staged = Staged::new();
     let mut values = fixture(true, props(), updates("source", "current"));
     values.insert("checking".into(), json!(true));
@@ -1540,7 +1540,7 @@ fn graphical_tui_settings_render_choices_and_search_without_a_terminal(cx: &mut 
 
 #[gpui::test]
 fn settings_sidebar_search_finds_preferences_across_pages(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
+    cx.update(herdr_shell::init);
     let staged = Staged::new();
     let tree = describe(cx, &staged, "frame/settings", true, props(), updates("source", "current"),
         Some("this.searchQuery = 'terminal weight';")).unwrap();
