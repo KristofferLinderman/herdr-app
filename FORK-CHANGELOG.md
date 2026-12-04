@@ -1,3 +1,7 @@
+### 0.1.20.fork (Build 34) · 2026-12-04
+
+- Updated to stable v0.1.20. See What’s New for the upstream release notes.
+
 ### 0.1.18.fork (Build 33) · 2026-12-01
 
 - Search Herdr and OpenCode TUI settings from the sidebar. OpenCode opens on Appearance, with distinct page icons and the same Command icon for Shortcuts. Cmd+Shift+Comma opens it directly.
