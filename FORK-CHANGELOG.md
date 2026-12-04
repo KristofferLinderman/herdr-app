@@ -1,4 +1,4 @@
-### 0.1.20.fork (Build 35) · 2026-12-04
+### 0.1.20.fork (Build 36) · 2026-12-04
 
 - Updated to stable v0.1.20. See What’s New for the upstream release notes.
 
