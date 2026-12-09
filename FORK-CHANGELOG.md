@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 37) · 2026-12-09
+
+- Updated to stable v0.1.21. See What’s New for the upstream release notes. The new update modes also control when the fork checks for stable releases; Prepare update still opens the fork update agent.
+
 ### 0.1.20.fork (Build 36) · 2026-12-04
 
 - Updated to stable v0.1.20. See What’s New for the upstream release notes.
