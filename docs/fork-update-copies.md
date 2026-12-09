@@ -20,7 +20,7 @@ Extends the fork's update flow (`app.fork_update`, `scripts/fork-update.sh`, com
   3. **Re-clone and reapply:** take the new original fresh (`herdr-app do mod.clone` / `layout.clone`) and re-apply the copy's customizations on top. The new clone gets a fresh `cloned_from` from the app.
   - There is no "merge" choice and no "decide later" choice.
 - **Own mods (not copies):** when `defaults/herdr.d.ts`, the app commands (`src/commands.rs`) or `defaults/AGENTS.md` changed an API that one of Kristoffer's own mods uses, the agent shows the API change and a proposed edit, asks, and applies it after the restart if Kristoffer agrees.
-- **Profiles:** both /Users/kristoffer/.config/herdr-app and /Users/kristoffer/.config/herdr-app-personal are checked, and the same copy in both profiles is one review section and one question (the choice applies to both; Kristoffer answers in free text to split them).
+- **Profiles:** the default is /Users/kristoffer/.config/herdr-app. If `HERDR_PROFILES` is explicitly supplied, group the same copy across the selected profiles.
 - **Commit:** once the decisions are applied and checked, the agent commits the /Users/kristoffer/.config changes with Kristoffer's `my-commit` skill, one commit per update (e.g. `chore(herdr): review mod copies for 0.1.18`).
 
 ## What counts
@@ -45,7 +45,7 @@ A copy is "affected" when base and new differ. Whether the change touches the co
 
 - The agent runs it before the merge (it also works after, against the merged HEAD). Read-only apart from the report; safe to re-run.
 - Lists the files the merge will conflict in, with their conflict hunks (fork side above, upstream below), under `## Merge conflicts`.
-- Scans both profiles, resolves base/new per the rules above.
+- Scans the selected profiles, resolves base/new per the rules above.
 - Writes `.cache/fork-update-v<ver>/clones.md`: per profile, per affected copy: name, original, `cloned_from.version`, the upstream diff (base → new), and the copy's own diff (base → copy). Then the own-mods section: API file diffs (old → new) and, per own mod, the changed symbols it uses.
 - Unaffected copies get one line each so the report shows they were checked.
 - Exit 0 always unless it cannot run (missing remote/tag): that's exit 1 with the reason. "Copies need review" is not an error.
@@ -71,7 +71,7 @@ After the install, the agent reports and tells Kristoffer to restart, then runs 
 6. Apply the decisions:
    - Keep: set `cloned_from.version` to the new version.
    - Drop: delete the copy; repoint every reference (layout `content.mod`, `terminal_menu`, `openOverlay({ mod })` in other mods, the `.gitignore` whitelist in /Users/kristoffer/.config) to the original.
-   - Re-clone: move the old copy aside, `herdr-app do mod.clone` / `layout.clone` with the same `as` name (with `HERDR_APP_HOME` set for the personal profile; that profile's window must be open), re-apply the customizations from the old copy, delete the old copy.
+   - Re-clone: move the old copy aside, `herdr-app do mod.clone` / `layout.clone` with the same `as` name (with `HERDR_APP_HOME` set for the selected profile; that profile's window must be open), re-apply the customizations from the old copy, delete the old copy.
    - Own mods: apply the agreed edits.
 7. Run `herdr-app check` on every changed mod and look at `herdr-app status` for errors, per profile.
 8. Commit /Users/kristoffer/.config with `my-commit`.
@@ -79,13 +79,9 @@ After the install, the agent reports and tells Kristoffer to restart, then runs 
 
 ## Edge cases
 
-- **Personal profile window closed:** `mod.clone` needs a running window. The agent asks Kristoffer to open it (alias `hp`) or does the clone by hand (copy the folder, add `cloned_from`, rewrite `mods/<old>/` asset paths).
+- **Selected profile window closed:** `mod.clone` needs a running window. The agent asks Kristoffer to open it or does the clone by hand (copy the folder, add `cloned_from`, rewrite `mods/<old>/` asset paths).
 - **Skipped versions** (e.g. 0.1.16 → 0.1.18): base is per copy (`cloned_from.version`), so all changes since then are included.
 - **Original removed upstream:** report it; "Keep" is the only safe choice offered with a note, plus "Drop" if the copy is no longer used.
 - **Original renamed:** treated as removed; the agent mentions a likely new name if the diff shows one.
 - **A copy whose original the fork itself edits:** covered by using the fork's commits as base and new.
 - **Merge conflicts:** previewed and decided in the review; `fork-update.sh` still stops with exit 2 and the agent resolves them as decided. **Test failures:** handled as before (fix in a separate fork commit, re-run).
-
-## Prerequisite (done)
-
-The copies made by hand in /Users/kristoffer/.config/herdr-app-personal (`my-worktree`, `my-menu`, `my-new-menu`, `my-tabs`) got `"cloned_from": {"name": "<original>", "version": "0.1.16"}` (the version that profile last ran).

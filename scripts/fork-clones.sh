@@ -7,7 +7,7 @@
 #   scripts/fork-clones.sh 0.1.18
 #
 # Writes .cache/fork-update-v<version>/clones.md for the update agent; it changes nothing else.
-# Profiles: HERDR_PROFILES (space separated), default ~/.config/herdr-app and ~/.config/herdr-app-personal.
+# Profiles: HERDR_PROFILES (space separated), default ~/.config/herdr-app.
 # Exit codes: 0 report written (copies needing review is not an error), 1 it could not run.
 # Works with macOS's bash 3.2. See docs/fork-update-copies.md.
 set -euo pipefail
@@ -101,7 +101,7 @@ api_symbols() {
 
 profiles=()
 if [[ -n ${HERDR_PROFILES:-} ]]; then read -r -a profiles <<<"$HERDR_PROFILES"; else
-  for p in "$HOME/.config/herdr-app" "$HOME/.config/herdr-app-personal"; do [[ -d $p ]] && profiles+=("$p"); done
+  [[ ! -d "$HOME/.config/herdr-app" ]] || profiles+=("$HOME/.config/herdr-app")
 fi
 [[ ${#profiles[@]} -gt 0 ]] || fail "no Herdr profiles found"
 
