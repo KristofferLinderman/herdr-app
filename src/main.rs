@@ -6,6 +6,7 @@ mod bench;
 mod commands;
 mod control;
 mod core_bin;
+mod desktop_profiles;
 mod files;
 mod hc;
 mod keys;
@@ -175,6 +176,10 @@ fn main() {
     // The core people installed; without one, the setup screen installs it.
     let choices = settings::load_connection_choices().unwrap_or_default();
     wsl::init(choices.wsl);
+    if let Err(error) = desktop_profiles::init(person.as_ref().is_ok_and(|p| p.desktop_profiles)) {
+        eprintln!("herdr-app: {error:#}");
+        return;
+    }
     let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::find(choices.core.as_deref()) {
         Err(error) => Err(setup::Need::Connect(error)),
         Ok(None) => Err(setup::Need::Install),
@@ -182,7 +187,10 @@ fn main() {
             core_bin::use_core(bin);
             match hc::Core::connect() {
                 // One that can't serve this app gets the screen that fixes it.
-                Ok(core) => hc::check(&core.hello).map(|()| core).map_err(setup::Need::Fix),
+                Ok(core) => hc::check(&core.hello).map_err(setup::Need::Fix).and_then(|()| {
+                    desktop_profiles::activated(&core).map_err(|e| setup::Need::Connect(format!("{e:#}")))?;
+                    Ok(core)
+                }),
                 Err(e) => {
                     eprintln!("herdr-app: {e:#}");
                     Err(setup::Need::connection(e))
@@ -266,7 +274,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 // macOS: always see-through, so a layout can draw its own title bar
                 // live; the app drags the window (window/titlebar.rs).
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Herdr".into()),
+                    title: Some(desktop_profiles::current().map_or_else(|| "Herdr".into(), |profile| format!("Herdr — {}", profile.name()).into())),
                     // Windows: hidden for good (it can't change live); the app draws it.
                     appears_transparent: cfg!(any(target_os = "macos", windows)),
                     traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),

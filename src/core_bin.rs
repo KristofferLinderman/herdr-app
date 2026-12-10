@@ -40,7 +40,9 @@ pub fn command() -> Command {
     if crate::wsl::active().is_some() {
         crate::wsl::command(bin, None)
     } else {
-        crate::spawn::command(bin)
+        let mut command = crate::spawn::command(bin);
+        crate::desktop_profiles::configure(&mut command);
+        command
     }
 }
 

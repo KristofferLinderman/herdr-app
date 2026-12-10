@@ -908,6 +908,7 @@ The main ones:
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
   `app.update` (restart into a downloaded update),
+  `profile.switch {confirmed?}` (macOS, when enabled: switch Work / Personal; pass `confirmed: true` to interrupt busy processes from a script),
   `app.restart` (save layout documents and restart without requiring an update;
   terminals keep running),
   `app.fork_update` (a fork build, `scripts/install-fork-macos`: it only reports a newer stable release as `updates().app.out`; this opens an agent in a background tab in the fork's checkout with the prompt to run `scripts/fork-update.sh`; while it runs, the update pill says so and this shows it).
@@ -1002,6 +1003,7 @@ What's about the user, never a look:
   precedence as fonts.
 - `appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
   with a light and a dark theme shows the matching one.
+- `desktop_profiles`: macOS opt-in. Set `true` and reopen Herdr to use Work and Personal with shared preferences and separate workspaces. Only enable it when the existing core is used exclusively by Desktop. Switch from the Herdr menu or command palette. Switching stops the outgoing profile’s terminals; unsupported agent sessions resume manually. Remote machines and independent core terminals block switching.
 - `updates`: `"auto"` (default) checks hourly, downloads and stages app updates,
   and installs them on quit, on Restart to update, or on the next launch after
   a crash. The first launch after the swap updates herdr-core within the same

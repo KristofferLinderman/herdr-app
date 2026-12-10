@@ -667,7 +667,7 @@ impl AppWindow {
                 local.connection(true, None, None);
                 [(String::new(), local)].into()
             },
-            initial_view: std::fs::read_to_string(file("view.json")).ok().and_then(|s| serde_json::from_str(&s).ok()),
+            initial_view: std::fs::read_to_string(crate::desktop_profiles::view_path()).ok().and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
             drag_from: None,
             titlebar_applied: None,
@@ -865,7 +865,7 @@ impl AppWindow {
                 known_machines = machine_names;
                 let (seen, resynced) = event_lines.take_seen();
                 if this.update_in(cx, |this, window, cx| {
-                    if generation != this.core_generation { return; }
+                    if generation != this.core_generation || crate::desktop_profiles::suspending() { return; }
                     // Our seen writes the core has applied (or, after a fresh
                     // snapshot, can't tell): its labels decide again.
                     if resynced {
@@ -893,6 +893,13 @@ impl AppWindow {
             loop {
                 let Ok(core) = this.update(cx, |this, _| this.core.clone()) else { break };
                 core.closed().await;
+                loop {
+                    match this.update(cx, |_, _| crate::desktop_profiles::suspending()) {
+                        Ok(true) => cx.background_executor().timer(Duration::from_millis(100)).await,
+                        Ok(false) => break,
+                        Err(_) => return,
+                    }
+                }
                 tracing::warn!("lost the core; reconnecting");
                 crate::telemetry::count("core_lost");
                 let mut failures = 0u32;
@@ -1373,7 +1380,7 @@ impl AppWindow {
             self.write_state(&state);
         }
         self.save_layout();
-        self.save_view();
+        self.save_view(false);
     }
 
     fn save_layout(&mut self) {
@@ -1395,15 +1402,17 @@ impl AppWindow {
         }
     }
 
-    fn save_view(&mut self) {
+    fn save_view(&mut self, force: bool) -> bool {
         let mut view = crate::mirror::View::capture(&self.model);
         if let Some(saved) = &self.initial_view {
             view.preserve_unloaded(saved, |machine| self.documents.get(machine.unwrap_or("")).is_some_and(|s| s.document.is_some()));
         }
         let view = serde_json::to_string_pretty(&view).unwrap_or_default() + "\n";
-        if self.documents.values().any(|s| s.document.is_some()) && view != self.written_view && write_atomic(&file("view.json"), &view) {
+        if self.documents.values().any(|s| s.document.is_some()) && (force || view != self.written_view) {
+            if !write_atomic(&crate::desktop_profiles::view_path(), &view) { return false; }
             self.written_view = view;
         }
+        true
     }
 
     /// What installing layouts kept of the person's own, as toasts.
@@ -2422,7 +2431,7 @@ impl AppWindow {
             let result = crate::mirror_sync::round_timeout(&self.core, work, deadline.saturating_duration_since(Instant::now()));
             self.documents_updated(None, vec![result], window, cx);
         }
-        self.save_view();
+        self.save_view(false);
     }
 
     fn documents_updated(&mut self, machines: Option<Value>, results: Vec<(String, crate::mirror_sync::Outcome)>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -3354,6 +3363,9 @@ impl AppWindow {
     /// Runs a command and says what it made or why not. Scripts and agents
     /// (`person: false`) never get a dialog: a missing argument is an error.
     fn run_as(&mut self, name: &str, mut args: Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        if crate::desktop_profiles::suspending() && name != "app.quit" {
+            return json!({ "error": "Herdr is switching profiles" });
+        }
         // A mod someone edited under 0.1.0 still says project.* / context.*.
         let current = crate::keys::current(name);
         let name = current.as_str();
@@ -3425,6 +3437,92 @@ impl AppWindow {
         self.dispatch(name, &args, person, window, cx);
         self.flush_documents(false, window, cx);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
+    }
+
+    fn switch_profile(&mut self, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::desktop_profiles as profiles;
+        let Some(profile) = profiles::current() else {
+            return self.fail("Set desktop_profiles to true in settings.json and reopen Herdr first.");
+        };
+        let next = profile.other();
+        if let Err(error) = profiles::preflight(next) { return self.fail(format!("{error:#}")); }
+        if self.model.spaces.iter().any(|space| space.machine.is_some()) {
+            return self.fail("Desktop profiles only support local spaces.");
+        }
+        let terminals = match profiles::terminal_list(&self.core) {
+            Ok(terminals) => terminals,
+            Err(error) => return self.fail(format!("{error:#}")),
+        };
+        if !profiles::owns_terminals(&self.core, &terminals, |addr| {
+            self.model.pane_of(addr).is_some() || self.chrome.terminals().into_iter().any(|n| n.terminal() == Some(addr))
+        }) {
+            return self.fail("This core has terminals outside Herdr Desktop’s panes and their dependent helpers. The profile was not stopped.");
+        }
+        let busy: Vec<_> = terminals.iter().filter(|record| {
+            busy(record) || matches!(crate::hc::status_word(&record["status"]).as_str(), Some("working" | "blocked"))
+        }).map(|record| {
+            record["name"].as_str().filter(|name| !name.is_empty()).or_else(|| record["address"].as_str()).unwrap_or("Unknown terminal")
+        }).collect();
+        if args["confirmed"] != true && !busy.is_empty() {
+            let more = busy.len().saturating_sub(6);
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            let detail = format!("{} will stop {}{more}. Other processes in its panes may also stop.", profile.name(), busy[..busy.len().min(6)].join(", "));
+            if !person { return self.fail(format!("{detail} Pass confirmed: true to switch.")); }
+            self.confirm(&format!("Switch to {}?", next.name()), &detail, "profile.switch", json!({ "confirmed": true }), window, cx);
+            return;
+        }
+        if let Err(error) = self.checkpoint_profile() {
+            return self.fail(error);
+        }
+
+        self.draining = true;
+        profiles::set_suspending(true);
+        let core = self.core.clone();
+        let stop = cx.background_executor().spawn(async move {
+            profiles::stop(&core).and_then(|()| profiles::select_next(profile))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = stop.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Err(error) => {
+                    profiles::set_suspending(false);
+                    this.draining = false;
+                    this.command_error("profile.switch", &format!("{error:#}"), window, cx);
+                }
+                Ok(()) => match profiles::relaunch() {
+                    Ok(()) => cx.quit(),
+                    Err(error) => this.command_error("profile.switch", &format!("{error:#}"), window, cx),
+                },
+            });
+        }).detach();
+        self.answer(Ok(json!({ "switching_to": next })));
+    }
+
+    fn checkpoint_profile(&mut self) -> Result<(), String> {
+        use crate::mirror_sync::{Outcome, Work};
+        self.require_document(None)?;
+        let slot = &self.documents[""];
+        // The normal writer owns its version until the result is applied.
+        if slot.pending.is_some() || !self.pending_terminals.is_empty() || self.drag.is_some() {
+            return Err("Workspace changes are still being saved. Try switching again in a moment.".into());
+        }
+        self.note_pane_folders();
+        let slot = &self.documents[""];
+        let document = crate::mirror::Document::capture(&self.model, None);
+        if slot.document.as_ref() != Some(&document) {
+            let work = Work { machine: String::new(), version: slot.version, write: Some(document) };
+            let (_, result) = crate::mirror_sync::round_timeout(&self.core, work, Duration::from_secs(2));
+            let Outcome::Written(document, version) = result else {
+                return Err("Could not save the workspace before switching. The current profile is still running.".into());
+            };
+            let slot = self.documents.get_mut("").unwrap();
+            slot.document = Some(document);
+            slot.version = version;
+        }
+        if !self.save_view(true) {
+            return Err("Could not save the workspace selection before switching. The current profile is still running.".into());
+        }
+        Ok(())
     }
 
     /// Asks the person for a new name (space.rename, tab.rename, pane.rename), then runs it with it.
@@ -4176,6 +4274,7 @@ impl AppWindow {
                 });
                 self.write_person(|p| p.zoom = zoom, window, cx);
             }
+            "profile.switch" => return self.switch_profile(a, person, window, cx),
             "app.quit" => cx.quit(),
             "app.update" | "app.restart" => {
                 let updating = name == "app.update";
@@ -4635,6 +4734,7 @@ impl AppWindow {
                 "tab": self.model.active_tab().map(|c| c.id.clone()),
                 "focused_pane": self.focused_pane,
                 "layout": self.layout_name,
+                "profile": crate::desktop_profiles::current(),
                 "agent": self.shown_agent(),
                 "floats": self.float_status(),
                 "overlays": self.overlays.iter().map(|o| match &o.layout {

@@ -198,6 +198,8 @@ those files or the generated guide. The app rewrites them on start.
   returns the layout as written with saved clicks. Option sets affect
   the window only.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
+- With macOS desktop profiles enabled, `herdr-app status` shows `profile`.
+  `profile.switch` saves the workspace and stops its processes before reopening Herdr in the other profile. Only pass `confirmed: true` with the person's approval.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:
   `~/.herdr/worktrees`; checkouts use `<directory>/<repo>/<branch>` (slashes in

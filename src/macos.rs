@@ -74,6 +74,9 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             command("Check for Updates…", "app.settings:updates"),
             MenuItem::separator(),
             command("Settings…", "app.settings"),
+        ].into_iter().chain(crate::desktop_profiles::current().map(|profile| {
+            command(&format!("Switch from {} to {}…", profile.name(), profile.other().name()), "profile.switch")
+        })).chain([
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
@@ -82,7 +85,7 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             command("Show All", "app.show_all"),
             MenuItem::separator(),
             command("Quit Herdr", "app.quit"),
-        ]),
+        ])),
         Menu::new("File").items([
             command("New Tab", "tab.new"),
             command("New Space", "space.new"),

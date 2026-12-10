@@ -110,6 +110,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.zoom_reset", &[], "Back to normal size."),
     cmd("app.update", &[], "Restart into the update Herdr downloaded (your terminals keep running)."),
     cmd("app.restart", &[], "Restart Herdr without requiring a downloaded update (your terminals keep running)."),
+    cmd("profile.switch", &[opt("confirmed")], "Switch between Work and Personal, saving the workspace and stopping the current profile’s processes."),
     cmd("app.quit", &[], "Quit (macOS)."),
     cmd("app.hide", &[], "Hide the app (macOS)."),
     cmd("app.hide_others", &[], "Hide other apps (macOS)."),

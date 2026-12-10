@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 40) · 2026-12-10
+
+- Try Work and Personal from the Herdr menu. Switching saves the current workspace and stops its jobs; switching back restores panes without rerunning commands.
+
 ### 0.1.21.fork (Build 37) · 2026-12-09
 
 - Updated to stable v0.1.21. See What’s New for the upstream release notes. The new update modes also control when the fork checks for stable releases; Prepare update still opens the fork update agent.

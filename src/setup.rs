@@ -227,6 +227,7 @@ fn connect(bin: Option<PathBuf>) -> Result<Arc<Core>, Need> {
     }
     let core = Core::connect().map_err(Need::connection)?;
     crate::hc::check(&core.hello).map_err(Need::Fix)?;
+    crate::desktop_profiles::activated(&core).map_err(|e| Need::Connect(format!("{e:#}")))?;
     Ok(core)
 }
 
