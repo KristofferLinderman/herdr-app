@@ -3463,14 +3463,49 @@ impl AppWindow {
         }).map(|record| {
             record["name"].as_str().filter(|name| !name.is_empty()).or_else(|| record["address"].as_str()).unwrap_or("Unknown terminal")
         }).collect();
-        if args["confirmed"] != true && !busy.is_empty() {
-            let more = busy.len().saturating_sub(6);
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            let detail = format!("{} will stop {}{more}. Other processes in its panes may also stop.", profile.name(), busy[..busy.len().min(6)].join(", "));
+        let selected = match args.get("spaces") {
+            Some(value) => match serde_json::from_value::<Vec<String>>(value.clone()) {
+                Ok(ids) => ids,
+                Err(_) => return self.fail("profile.switch spaces must be a list of space IDs"),
+            },
+            None => Vec::new(),
+        };
+        if args["confirmed"] != true && (person || !busy.is_empty() || !selected.is_empty()) {
+            let detail = if busy.is_empty() {
+                format!("Herdr will stop the processes in {} before switching.", profile.name())
+            } else {
+                let more = busy.len().saturating_sub(6);
+                let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+                format!("{} will stop {}{more}. Other processes in its panes may also stop.", profile.name(), busy[..busy.len().min(6)].join(", "))
+            };
             if !person { return self.fail(format!("{detail} Pass confirmed: true to switch.")); }
-            self.confirm(&format!("Switch to {}?", next.name()), &detail, "profile.switch", json!({ "confirmed": true }), window, cx);
+            let spaces: Vec<_> = self.model.spaces.iter().map(|space| json!({
+                "id": space.id, "name": self.model.space_name(space, &home()),
+            })).collect();
+            let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 440, "height": 390, "props": {
+                "title": format!("Switch to {}?", next.name()), "detail": detail, "spaces": spaces,
+                "command": { "name": "profile.switch", "args": { "confirmed": true } },
+            } });
+            self.open_overlay(mods::new_overlay_id(), spec, window, cx);
             return;
         }
+        let transfer = if selected.is_empty() {
+            None
+        } else {
+            let id = self.model.fresh_id("move");
+            let snapshot = crate::mirror::ProfileTransfer::capture(id, &self.model, &selected, |address| {
+                let record = terminals.iter().find(|r| r["address"] == address)?;
+                let cwd = self.cwds.get(address).cloned().or_else(|| {
+                    record["foreground"]["cwd"].as_str().or_else(|| record["cwd"].as_str()).map(str::to_owned)
+                })?;
+                let session = record["labels"]["herdr.opencode-session"].as_str().map(str::to_owned);
+                Some((cwd, session))
+            });
+            match snapshot {
+                Ok(transfer) => Some(transfer),
+                Err(error) => return self.fail(format!("{error:#}")),
+            }
+        };
         if let Err(error) = self.checkpoint_profile() {
             return self.fail(error);
         }
@@ -3478,16 +3513,22 @@ impl AppWindow {
         self.draining = true;
         profiles::set_suspending(true);
         let core = self.core.clone();
+        let moving = transfer.is_some();
         let stop = cx.background_executor().spawn(async move {
+            if let Some(transfer) = transfer { profiles::prepare_move(&core, profile, transfer)?; }
             profiles::stop(&core).and_then(|()| profiles::select_next(profile))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = stop.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Err(error) => {
-                    profiles::set_suspending(false);
-                    this.draining = false;
-                    this.command_error("profile.switch", &format!("{error:#}"), window, cx);
+                    if moving {
+                        this.command_error("profile.switch", &format!("{error:#}. Quit and reopen Herdr to recover the space move."), window, cx);
+                    } else {
+                        profiles::set_suspending(false);
+                        this.draining = false;
+                        this.command_error("profile.switch", &format!("{error:#}"), window, cx);
+                    }
                 }
                 Ok(()) => match profiles::relaunch() {
                     Ok(()) => cx.quit(),

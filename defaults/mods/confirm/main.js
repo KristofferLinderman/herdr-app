@@ -8,6 +8,7 @@ import { run, props, closeOverlay, theme } from "herdr";
 
 export default class Confirm extends View {
   init(_props, cx) {
+    this.selected = new Set();
     this.handle = cx.focus_handle();
     this.handle.focus();
   }
@@ -15,7 +16,8 @@ export default class Confirm extends View {
   yes() {
     const p = props();
     closeOverlay(p.overlay);
-    run(p.command.name, p.command.args ?? {});
+    const args = p.spaces ? { ...p.command.args, spaces: [...this.selected] } : p.command.args;
+    run(p.command.name, args ?? {});
   }
 
   render(cx) {
@@ -40,14 +42,35 @@ export default class Confirm extends View {
       .bg(t.popover)
       .text_size(13)
       .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Are you sure?")).child(div().text_size(11).text_color(t.dim).child("Esc")))
-      .child(div().flex_1().min_h(0).overflow_y_scrollbar().text_color(t.muted).child(p.detail ?? ""))
+      .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().gap(8).text_color(t.muted)
+        .child(p.detail ?? "")
+        .when(Boolean(p.spaces?.length), el => el
+          .child(div().font_semibold().text_color(t.foreground).child("Move spaces (optional)"))
+          .children(p.spaces.map(space => {
+            const selected = this.selected.has(space.id);
+            const toggle = (_e, cx) => {
+              if (selected) this.selected.delete(space.id);
+              else this.selected.add(space.id);
+              cx.notify();
+            };
+            return h_flex().id(space.id).role("button").accessibility_label(`${selected ? "Keep" : "Move"} ${space.name}`)
+              .tab_index(0).gap(8).px(8).py(6).rounded(6).cursor_pointer().hover(s => s.bg(t.raised))
+              .on_click(toggle)
+              .on_key_down((e, cx) => {
+                if (e.key !== "space" && e.key !== "enter") return;
+                cx.stop_propagation();
+                toggle(e, cx);
+              })
+              .child(div().w(18).text_color(t.accent).child(selected ? "✓" : "□"))
+              .child(space.name);
+          }))))
       .child(
         h_flex()
           .justify_end()
           .gap(8)
           .text_size(12)
           .child(button("no", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
-          .child(button("yes", "Confirm", t.solid, t.solid_foreground, () => this.yes())),
+          .child(button("yes", p.spaces ? "Switch" : "Confirm", t.solid, t.solid_foreground, () => this.yes())),
       );
   }
 }

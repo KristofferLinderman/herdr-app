@@ -7,7 +7,7 @@ One Herdr Desktop app, one set of preferences, two sets of spaces. Switch to Per
 - A visible **Work / Personal** switch and a matching command in the palette. The app opens the last successfully activated profile; there is no calendar rule or separate launcher.
 - On first enable, existing spaces become Work in place. Personal starts empty. Both share the app's settings, mods, themes, layout template and shortcuts. Space arrangement and selection belong to each profile.
 - When switching, Herdr lists the identifiable busy agents and commands it will interrupt, warns that unclassified commands may also stop, and asks for confirmation if any are busy or their state is unknown. Cancelling leaves the current profile alone.
-- After switching back, Herdr restores spaces, tabs, splits, working directories and the last selection. Plain terminals open fresh shells. In the first implementation, OpenCode panes also reopen as shells; Kristoffer resumes conversations manually. No automatic continuation prompt or command replay.
+- After switching back, Herdr restores spaces, tabs, splits, working directories and the last selection. Plain terminals open fresh shells. OpenCode panes that have reported a session reopen the exact conversation and wait for input. OpenCode builds without resume reporting fall back to a shell. No automatic continuation prompt or command replay.
 - An unavailable working directory gets a visible error instead of silently starting in a different project. When automatic agent resume is added, a failure should offer **Retry**, **Open shell**, or **Start new conversation**, preserving the saved reference unless Kristoffer explicitly replaces it.
 
 ## How to switch safely
@@ -21,7 +21,7 @@ Use the existing separation between the desktop app and herdr-core: one desktop 
 
 ## Move a space
 
-A space's menu offers **Move to Work** or **Move to Personal**. Move the whole space, including its tabs, pane layout, working directories and exact conversation references. Project files and worktrees stay where they are. If the space has busy processes, use the same confirmation and stop checks before moving it. Do not start it in the inactive profile or change the current profile as a side effect.
+The switch dialog lists whole spaces to move along with the switch. No space is selected by default. Move the whole space, including its tabs, pane layout, working directories and exact conversation references. Project files and worktrees stay where they are. If the space has busy processes, use the same confirmation and stop checks before moving it. Do not start it in the inactive profile or change the current profile as a side effect.
 
 Save the ownership change so a failed move or app crash leaves the space recoverable in exactly one profile. Use stable IDs so same-name spaces don't overwrite one another. Moving a single conversation independently can come later.
 
@@ -33,7 +33,7 @@ Save the ownership change so a failed move or app crash leaves the space recover
 - Verify Work → Personal → Work from the normal switch, and again after relaunch. Check that panes come back in the correct directories and commands aren't replayed. When space moves land, verify a moved space appears only in its destination.
 - Keep process ownership, switching and space moves in the app/core. Mods may render controls, but the operation must work without a mod watching. Expose status and errors without logging conversation content or terminal output.
 
-V1 excludes remote profile switching, individual-conversation moves, separate app preferences, automatic agent resume, native OpenCode adoption, and automatic task continuation.
+V1 excludes remote profile switching, individual-conversation moves, separate app preferences, native OpenCode adoption, and automatic task continuation.
 
 ## Isolated test results
 
@@ -49,4 +49,11 @@ V1 excludes remote profile switching, individual-conversation moves, separate ap
 - On macOS, set `"desktop_profiles": true` in the desktop app’s settings and reopen Herdr. The Herdr menu shows the current and destination profiles, the palette offers **Switch Work / Personal profile**, and `herdr-app status` reports the active profile. Switch back to Work before turning off the preference.
 - Work keeps the existing core and its workspace. Personal has a separate local core and saved view. The first implementation reopens the desktop app after the outgoing core exits; both profiles use the same app home and configuration. Remote machines and independent terminals on the outgoing core block the switch.
 - Scratch macOS round trip passed: Personal first opened empty; Work’s managed job and its child stopped; an independent core kept running. Returning to Work restored the same space, tab, and split panes in the original directory without replaying the job. A regular quit/reopen returned to the last active profile. The test also verified that an unconfirmed busy switch or a workspace save failure left Work running.
-- Space moves are a follow-up. This pass retries the requested destination if reopening fails; a dedicated return-to-source recovery flow is not implemented. It has not been installed or enabled on the live Desktop.
+- Build 40 was installed and the running Desktop later reported Work with no errors. Build 40 did not include space moves or OpenCode resume.
+
+## Follow-up: moves and Bun OpenCode resume
+
+- The switch dialog can move selected whole spaces with their tab and pane IDs, working directories, and any reported OpenCode conversation. The destination creates new terminal processes; scrollback and arbitrary in-flight commands are not transferred. Unselected spaces stay in the source.
+- The Bun OpenCode fork sends a signed resume report for the visible conversation and labels the terminal with its exact session ID for moves. Resume never sends the original prompt, and a missing conversation cannot silently create a new one. The native OpenCode client is not required.
+- The Desktop writes a move record before modifying the source and disables recovery of moved source terminals. If interrupted before source shutdown is committed, reopening restores the move to the source. After shutdown is committed, the destination retries the import and reuses already-created terminals by their transfer labels.
+- Scratch tests passed both a normal Work → Personal → Work OpenCode resume and a move of a split space with a conversation into Personal. Work kept its unmoved space and did not restart the transferred terminals. The transcript and queued input were unchanged. A simulated interruption before source shutdown recovered one copy in Work without opening Personal. The follow-up builds have not been installed. Active requests on a separate shared OpenCode server were not tested.

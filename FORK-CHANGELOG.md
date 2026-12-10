@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 41) · 2026-12-10
+
+- Choose which spaces to move when switching Work and Personal. Moved panes keep their layout and can reopen conversations reported by the updated OpenCode fork.
+
 ### 0.1.21.fork (Build 40) · 2026-12-10
 
 - Try Work and Personal from the Herdr menu. Switching saves the current workspace and stops its jobs; switching back restores panes without rerunning commands.

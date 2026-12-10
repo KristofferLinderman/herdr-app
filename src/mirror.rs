@@ -147,6 +147,119 @@ impl Document {
     }
 }
 
+/// A portable space layout. Terminal addresses are local to a core, so they are
+/// replaced from the saved launch descriptions before adding it to a workspace.
+#[derive(Serialize, Deserialize)]
+pub struct ProfileTransfer {
+    id: String,
+    spaces: Document,
+    view: View,
+    terminals: BTreeMap<String, TransferTerminal>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TransferTerminal {
+    space: String,
+    tab: String,
+    cwd: String,
+    opencode: Option<String>,
+}
+
+impl ProfileTransfer {
+    pub fn capture(
+        id: String, model: &Model, selected: &[String], mut terminal: impl FnMut(&str) -> Option<(String, Option<String>)>,
+    ) -> anyhow::Result<Self> {
+        let mut spaces = Document::capture(model, None);
+        anyhow::ensure!(selected.iter().all(|id| spaces.spaces.iter().any(|s| s.id == *id)), "a selected space no longer exists");
+        spaces.spaces.retain(|s| selected.contains(&s.id));
+        let mut view = View::capture(model);
+        view.spaces.retain(|id, _| selected.contains(id));
+        view.tabs.retain(|id, _| spaces.spaces.iter().any(|s| s.tabs.iter().any(|t| t.id == *id)));
+        view.recent.clear();
+        view.attention.clear();
+        let mut terminals = BTreeMap::new();
+        for space in &spaces.spaces {
+            for tab in &space.tabs {
+                for address in tab.root.terminals().into_iter().filter_map(Node::terminal) {
+                    let (cwd, opencode) = terminal(address)
+                        .ok_or_else(|| anyhow::anyhow!("terminal {address} must be running to move its space"))?;
+                    anyhow::ensure!(std::path::Path::new(&cwd).is_dir(), "the working directory for {address} is unavailable");
+                    terminals.insert(address.to_owned(), TransferTerminal {
+                        space: space.id.clone(), tab: tab.id.clone(), cwd, opencode,
+                    });
+                }
+            }
+        }
+        Ok(Self { id, spaces, view, terminals })
+    }
+
+    pub fn addresses(&self) -> impl Iterator<Item = &str> {
+        self.terminals.keys().map(String::as_str)
+    }
+
+    pub fn remove(&self, document: &mut Document) {
+        document.spaces.retain(|s| !self.spaces.spaces.iter().any(|m| m.id == s.id));
+    }
+
+    pub fn restore(&self, core: &crate::hc::Core, document: &mut Document, view: &mut View, source: bool) -> anyhow::Result<()> {
+        use serde_json::json;
+        let records = core.call("terminal.list", json!({}))?;
+        let live = records["terminals"].as_array().ok_or_else(|| anyhow::anyhow!("cannot read the core terminals"))?;
+        let mut addresses = BTreeMap::new();
+        for (old, spec) in &self.terminals {
+            let key = format!("{}:{old}", self.id);
+            let existing = live.iter().find(|r| r["labels"]["herdr.profile-move"] == key
+                || (source && r["address"] == *old && r["labels"]["herdr.space"] == spec.space));
+            let addr = if let Some(record) = existing {
+                let addr = record["address"].as_str().ok_or_else(|| anyhow::anyhow!("terminal has no address"))?;
+                if record["keep"] != true {
+                    core.call("terminal.keep", json!({"terminal":addr,"keep":true}))?;
+                }
+                addr.to_owned()
+            } else {
+                let mut argv = Vec::new();
+                if let Some((mode, session)) = spec.opencode.as_deref().and_then(|label| label.split_once(':'))
+                    && matches!(mode, "local" | "standalone")
+                    && session.strip_prefix("ses_").is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                {
+                    argv = ["/bin/sh", "-c", r#""$@"; exec "${SHELL:-/bin/sh}" -l"#, "sh", "opencode"]
+                        .into_iter().map(str::to_owned).collect();
+                    if mode == "standalone" { argv.push("--standalone".into()); }
+                    argv.extend(["--require-session".into(), "--session".into(), session.into()]);
+                }
+                let mut labels = json!({"herdr.space":spec.space,"herdr.tab":spec.tab,"herdr.profile-move":key});
+                if !argv.is_empty() {
+                    labels["herdr.opencode-session"] = json!(spec.opencode);
+                }
+                core.run(argv, Some(spec.cwd.clone()), labels, None, None, serde_json::Value::Null)?
+            };
+            addresses.insert(old.as_str(), addr);
+        }
+        let mut incoming = self.spaces.clone();
+        let map = |name: &str| addresses.get(name).cloned().unwrap_or_else(|| name.to_owned());
+        for space in &mut incoming.spaces {
+            for tab in &mut space.tabs {
+                map_node(&mut tab.root, &map);
+            }
+        }
+        for space in incoming.spaces {
+            if let Some(old) = document.spaces.iter_mut().find(|s| s.id == space.id) {
+                *old = space;
+            } else {
+                document.spaces.push(space);
+            }
+        }
+        view.spaces.extend(self.view.spaces.clone());
+        view.tabs.extend(self.view.tabs.clone());
+        if view.active.is_none() || source {
+            view.active = self.view.active.as_ref()
+                .filter(|id| document.spaces.iter().any(|space| space.id == **id)).cloned()
+                .or_else(|| self.view.spaces.keys().next().cloned());
+        }
+        Ok(())
+    }
+}
+
 impl View {
     pub fn capture(model: &Model) -> Self {
         Self {

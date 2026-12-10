@@ -38,6 +38,8 @@ struct Selection {
     active: Profile,
     // Set only after the outgoing core exits. If launch fails or crashes, retry this target.
     pending: Option<Profile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transfer: Option<crate::mirror::ProfileTransfer>,
 }
 
 static PROFILE: OnceLock<Profile> = OnceLock::new();
@@ -80,12 +82,8 @@ pub fn init(opted_in: bool) -> Result<()> {
     std::fs::create_dir_all(&home)?;
     let lock = OpenOptions::new().write(true).create(true).truncate(false).open(home.join("desktop-profiles.lock"))?;
     lock.try_lock().context("another Herdr already owns this desktop home")?;
-    let selection: Selection = match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).context("cannot read the saved desktop profile selection")?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Selection::default(),
-        Err(e) => return Err(e.into()),
-    };
-    if !opted_in && selection.active == Profile::Work && selection.pending.is_none() {
+    let selection = read_selection()?;
+    if !opted_in && selection.active == Profile::Work && selection.pending.is_none() && selection.transfer.is_none() {
         return Ok(());
     }
     let _ = LOCK.set(lock);
@@ -114,13 +112,59 @@ pub fn configure(command: &mut Command) {
     }
 }
 
+fn read_selection() -> Result<Selection> {
+    match std::fs::read(state_path()) {
+        Ok(bytes) => serde_json::from_slice(&bytes).context("cannot read the saved desktop profile selection"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Selection::default()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn read_workspace(core: &crate::hc::Core) -> Result<(crate::mirror::Document, u64)> {
+    use crate::mirror_sync::{Outcome, Work};
+    match crate::mirror_sync::round(core, Work { machine: String::new(), version: 0, write: None }).1 {
+        Outcome::Read(document, version) => Ok((document, version)),
+        _ => bail!("cannot read this profile's workspace"),
+    }
+}
+
+fn write_workspace(core: &crate::hc::Core, document: crate::mirror::Document, version: u64) -> Result<()> {
+    use crate::mirror_sync::{Outcome, Work};
+    match crate::mirror_sync::round(core, Work { machine: String::new(), version, write: Some(document) }).1 {
+        Outcome::Written(_, _) => Ok(()),
+        _ => bail!("could not save the workspace during the space move"),
+    }
+}
+
 pub fn activated(core: &crate::hc::Core) -> Result<()> {
     let Some(active) = current() else { return Ok(()) };
-    let work = crate::mirror_sync::Work { machine: String::new(), version: 0, write: None };
-    if !matches!(crate::mirror_sync::round(core, work).1, crate::mirror_sync::Outcome::Read(_, _)) {
-        bail!("cannot read the {} workspace. Reopen Herdr to retry", active.name());
+    let selection = read_selection()?;
+    let (mut document, version) = read_workspace(core)?;
+    if let Some(transfer) = selection.transfer {
+        let path = view_path();
+        let mut view = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("cannot read the workspace selection")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::mirror::View::default(),
+            Err(e) => return Err(e.into()),
+        };
+        // A move interrupted before the source core stopped is rolled back here.
+        // Once the source stopped, only the destination takes ownership.
+        transfer.restore(core, &mut document, &mut view, selection.pending.is_none())?;
+        write_workspace(core, document, version)?;
+        crate::persist::write_atomic(&path, serde_json::to_string(&view)?)?;
     }
-    write_selection(Selection { active, pending: None })
+    write_selection(Selection { active, pending: None, transfer: None })
+}
+
+pub fn prepare_move(core: &crate::hc::Core, active: Profile, transfer: crate::mirror::ProfileTransfer) -> Result<()> {
+    let (mut document, version) = read_workspace(core)?;
+    transfer.remove(&mut document);
+    let addresses: Vec<_> = transfer.addresses().map(str::to_owned).collect();
+    write_selection(Selection { active, pending: None, transfer: Some(transfer) })?;
+    for addr in addresses {
+        core.call("terminal.keep", json!({"terminal":addr,"keep":false}))?;
+    }
+    write_workspace(core, document, version)
 }
 
 pub fn preflight(destination: Profile) -> Result<()> {
@@ -197,7 +241,12 @@ fn exited(pid: i32) -> bool {
 fn exited(_: i32) -> bool { false }
 
 pub fn select_next(active: Profile) -> Result<()> {
-    write_selection(Selection { active, pending: Some(active.other()) })
+    let mut selection = read_selection()?;
+    if selection.active != active || selection.pending.is_some() {
+        bail!("the saved profile selection changed while switching");
+    }
+    selection.pending = Some(active.other());
+    write_selection(selection)
 }
 
 #[cfg(unix)]

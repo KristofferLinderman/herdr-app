@@ -908,7 +908,7 @@ The main ones:
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
   `app.update` (restart into a downloaded update),
-  `profile.switch {confirmed?}` (macOS, when enabled: switch Work / Personal; pass `confirmed: true` to interrupt busy processes from a script),
+  `profile.switch {confirmed?, spaces?}` (macOS, when enabled: switch Work / Personal; `spaces` is an optional array of space IDs to move, and moves or busy processes require `confirmed: true` from a script),
   `app.restart` (save layout documents and restart without requiring an update;
   terminals keep running),
   `app.fork_update` (a fork build, `scripts/install-fork-macos`: it only reports a newer stable release as `updates().app.out`; this opens an agent in a background tab in the fork's checkout with the prompt to run `scripts/fork-update.sh`; while it runs, the update pill says so and this shows it).
