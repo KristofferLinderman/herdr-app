@@ -1318,6 +1318,8 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
+    direct_input: u64,
+    selection_paint: Option<Rc<dyn Fn(&str, Bounds<Pixels>, &mut Window) -> Bounds<Pixels>>>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2511,6 +2513,8 @@ impl Window {
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
+            direct_input: 0,
+            selection_paint: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3337,6 +3341,64 @@ impl Window {
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_underlines(&self) -> Vec<Underline> {
         self.rendered_frame.scene.underlines.clone()
+    }
+
+    /// HERDR: epoch bumped before dispatching direct input, including intercepted shortcuts.
+    pub fn direct_input(&self) -> u64 { self.direct_input }
+
+    /// The platform accessibility preference, sampled during motion.
+    pub fn reduce_motion(&self) -> bool { self.platform_window.reduce_motion() }
+
+    /// Register a paint-only bounds adjustment for selection decorations.
+    pub fn on_selection_paint(&mut self, f: impl Fn(&str, Bounds<Pixels>, &mut Window) -> Bounds<Pixels> + 'static) {
+        self.selection_paint = Some(Rc::new(f));
+    }
+
+    pub(crate) fn selection_bounds(&mut self, key: &str, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        self.selection_paint.clone().map_or(bounds, |f| f(key, bounds, self))
+    }
+
+    /// Discard in-flight motion when the window stops drawing.
+    pub fn release_frozen_frames(&mut self) {
+        self.rendered_frame.scene.frozen_frames.clear();
+        self.refresh();
+    }
+
+    /// End of the current content, before transient overlays.
+    pub fn scene_cut(&self) -> usize { self.next_frame.scene.len() }
+
+    /// Freeze just the content prefix, without a GPU readback or a second layout pass.
+    pub fn freeze_content(&self, previous: bool, end: usize) -> Option<crate::FrozenFrame> {
+        let source = if previous { &self.rendered_frame.scene } else { &self.next_frame.scene };
+        if end == 0 || end > source.len() { return None; }
+        let mut scene = Scene::default();
+        scene.replay(0..end, source);
+        if !scene.layers_complete() { return None; }
+        scene.finish();
+        self.platform_window.freeze_scene(&scene, self.viewport_size.to_device_pixels(self.scale_factor()))
+    }
+
+    /// Translate a frozen viewport at native pixel density; never rescale glyphs.
+    pub fn paint_frozen(&mut self, frame: &crate::FrozenFrame, offset: Point<Pixels>, clip: Bounds<Pixels>, opacity: f32) {
+        if opacity <= 0. || clip.is_empty() { return; }
+        let bounds = self.snap_bounds(Bounds::new(offset, self.viewport_size));
+        let mask = self.snap_bounds(clip.intersect(&self.content_mask().bounds));
+        let size = self.viewport_size.to_device_pixels(self.scale_factor());
+        let scene = &mut self.next_frame.scene;
+        let slot = scene.frozen_frames.iter().position(|f| Rc::ptr_eq(&f.0, &frame.0)).unwrap_or_else(|| {
+            scene.frozen_frames.push(frame.clone());
+            scene.frozen_frames.len() - 1
+        });
+        scene.insert_primitive(PolychromeSprite {
+            order: 0, pad: 0, grayscale: false.into(), bounds, opacity,
+            content_mask: ContentMask { bounds: mask },
+            corner_radii: Corners::default(),
+            tile: AtlasTile {
+                texture_id: crate::AtlasTextureId { index: u32::MAX - slot as u32, kind: crate::AtlasTextureKind::Polychrome },
+                tile_id: crate::TileId(0), padding: 0,
+                bounds: Bounds::new(Point::default(), size),
+            },
+        });
     }
 
     /// Set the content size of the window.
@@ -6338,6 +6400,13 @@ impl Window {
         // Track input modality for focus-visible styling and hover suppression.
         // Hover is suppressed during keyboard modality so that keyboard navigation
         // doesn't show hover highlights on the item under the mouse cursor.
+        if matches!(&event, PlatformInput::KeyDown(_) | PlatformInput::MouseDown(_) | PlatformInput::Scroll(_)
+            | PlatformInput::Touch(_) | PlatformInput::Pinch(_) | PlatformInput::FileDrop(_)) {
+            self.direct_input = self.direct_input.wrapping_add(1);
+            if !self.rendered_frame.scene.frozen_frames.is_empty() {
+                self.refresh();
+            }
+        }
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,

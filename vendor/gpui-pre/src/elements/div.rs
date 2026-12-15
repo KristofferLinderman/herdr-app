@@ -2659,7 +2659,12 @@ impl Interactivity {
                 }
 
                 window.with_element_opacity(style.opacity, |window| {
-                    style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
+                    // HERDR: move only the decoration, never its hitbox or child layout.
+                    let paint_bounds = match self.element_id.as_ref() {
+                        Some(ElementId::Name(id)) if id.starts_with("selection:") => window.selection_bounds(id, bounds),
+                        _ => bounds,
+                    };
+                    style.paint(paint_bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),

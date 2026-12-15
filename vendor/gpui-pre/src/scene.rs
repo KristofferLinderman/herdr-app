@@ -48,9 +48,14 @@ struct Layer {
     has_native_view: bool,
 }
 
+/// HERDR: renderer-owned texture retained only for a transition.
+#[derive(Clone)]
+pub struct FrozenFrame(pub Rc<dyn std::any::Any>);
+
 #[derive(Default)]
 #[expect(missing_docs)]
 pub struct Scene {
+    pub frozen_frames: Vec<FrozenFrame>,
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<usize>,
@@ -70,6 +75,7 @@ pub struct Scene {
 #[expect(missing_docs)]
 impl Scene {
     pub fn clear(&mut self) {
+        self.frozen_frames.clear();
         self.paint_operations.clear();
         self.primitive_bounds.clear();
         self.layer_stack.clear();
@@ -126,6 +132,10 @@ impl Scene {
             sprite.transformation = pose.into_matrix(animation.center, animation.scale_factor);
             sprite.color = animation.base_color.opacity(pose.alpha_factor());
         }
+    }
+
+    pub(crate) fn layers_complete(&self) -> bool {
+        self.layer_stack.is_empty()
     }
 
     pub fn len(&self) -> usize {
