@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 46) · 2026-12-15
+
+- Follow panes as they split, close, swap, flip, resize or zoom. Tab and space switches can slide or fade, with optional moving highlights. Typing interrupts motion, and macOS Reduce Motion turns it off.
+
 ### 0.1.21.fork (Build 41) · 2026-12-10
 
 - Choose which spaces to move when switching Work and Personal. Moved panes keep their layout and can reopen conversations reported by the updated OpenCode fork.

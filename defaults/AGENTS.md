@@ -1079,6 +1079,7 @@ What's about the user, never a look:
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
   drags to move through it.
+- `motion` (macOS fork): `duration_ms` (100, 150 default, 220), `swap`, `split`, `close`, `flip`, `resize`, `zoom` (each true by default), `tabs` and `spaces` (`off`, `fade`, `short` default, `full`), `tab_highlight` and `space_highlight` (default false). Reduce Motion and rapid input suppress transitions.
 - `seen_delay_ms`: how long an agent must stay on screen in the active
   window before a finish counts as seen and `done` turns `idle` (default
   `0`: at once). With e.g. `1000`, skimming agents with `agent.next` /

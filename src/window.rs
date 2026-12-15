@@ -8,6 +8,7 @@ use crate::hc::Core;
 mod corners;
 mod floats;
 mod movable;
+mod motion;
 mod pane_drag;
 mod pane_size;
 mod titlebar;
@@ -542,6 +543,7 @@ pub struct AppWindow {
     documents: std::collections::BTreeMap<String, crate::mirror_sync::Slot>,
     initial_view: Option<crate::mirror::View>,
     pointer: Point<Pixels>,
+    motion: Rc<RefCell<motion::Motion>>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
     titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,
@@ -669,6 +671,7 @@ impl AppWindow {
             },
             initial_view: std::fs::read_to_string(crate::desktop_profiles::view_path()).ok().and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
+            motion: Default::default(),
             drag_from: None,
             titlebar_applied: None,
             // Windows open opaque: leave the platform alone until a layout asks for blur.
@@ -705,6 +708,10 @@ impl AppWindow {
         // A hidden window draws no frames, so publish here rather than in render:
         // a mod's timer can see it and stop work nobody can see.
         w._visibility = Some(cx.observe_window_visibility(window, |this, _, window, cx| {
+            if !window.is_visible() {
+                this.motion.replace(Default::default());
+                window.release_frozen_frames();
+            }
             if mods::publish_window(this.window_json(window)) {
                 this.refresh_snapshot_mods(cx);
             }
@@ -2487,7 +2494,10 @@ impl AppWindow {
             if replace {
                 let on = (!machine.is_empty()).then_some(machine.as_str());
                 document.replace(&mut self.model, on);
-                if first && let Some(view) = &self.initial_view { view.apply_machine(&mut self.model, on); }
+                if first {
+                    if let Some(view) = &self.initial_view { view.apply_machine(&mut self.model, on); }
+                    self.motion.replace(Default::default());
+                }
                 changed = true;
             }
             if conflict {
@@ -3603,6 +3613,7 @@ impl AppWindow {
     }
 
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.motion.borrow_mut().command(name);
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
             // ---- spaces
@@ -6525,6 +6536,7 @@ impl Render for AppWindow {
         let scope = corners::Scope::root(self.chrome.window_blur, background);
         let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut rendered_dividers, cx);
         let tree = self.window_frame(tree, window, cx);
+        let motion = self.motion_layer(window, cx);
         let overlays = self.render_overlays(window.viewport_size(), &mut rendered_dividers, cx);
         // GPUI drops a removed handle without sending its hover-leave callback.
         self.divider_hover.retain(|key| rendered_dividers.contains(key));
@@ -6614,6 +6626,7 @@ impl Render for AppWindow {
                 this.finish_divider_drag(window, cx);
             }))
             .child(tree)
+            .child(motion)
             .children(overlays)
             .children(tracker)
             .children(win_tracker)

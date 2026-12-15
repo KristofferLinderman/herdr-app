@@ -363,10 +363,58 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     t
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Slide {
+    Off,
+    Fade,
+    #[default]
+    Short,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Motion {
+    pub duration_ms: u64,
+    pub swap: bool,
+    pub split: bool,
+    pub close: bool,
+    pub flip: bool,
+    pub resize: bool,
+    pub zoom: bool,
+    pub tabs: Slide,
+    pub spaces: Slide,
+    pub tab_highlight: bool,
+    pub space_highlight: bool,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            duration_ms: 150,
+            swap: true,
+            split: true,
+            close: true,
+            flip: true,
+            resize: true,
+            zoom: true,
+            tabs: Slide::Short,
+            spaces: Slide::Short,
+            tab_highlight: false,
+            space_highlight: false,
+        }
+    }
+}
+
+fn default_motion(motion: &Motion) -> bool { *motion == Motion::default() }
+
 /// settings.json: preferences used where a layout leaves its look unset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Person {
+    #[serde(skip_serializing_if = "default_motion")]
+    pub motion: Motion,
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
     pub zoom: f32,
     pub sounds: Sounds,
@@ -521,6 +569,7 @@ impl Default for Person {
             clipboard_write: true,
             copy_on_select: true,
             pane_scrollbars: true,
+            motion: Motion::default(),
             seen_delay_ms: 0,
             seen_focused_only: false,
             minimum_contrast: 1.0,
@@ -539,6 +588,7 @@ impl Default for Person {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub motion: Motion,
     pub font_family: String,
     pub font_size: f32,
     /// The terminals' text weight.
@@ -633,6 +683,7 @@ impl Default for Settings {
             option_as_alt: OptionAsAlt::Auto,
             wsl: crate::wsl::active().map(str::to_owned),
             sounds: Sounds::default(),
+            motion: Motion::default(),
             seen_delay_ms: 0,
             seen_focused_only: false,
         }
@@ -680,6 +731,7 @@ impl Settings {
             copy_on_select: person.copy_on_select,
             minimum_contrast: person.minimum_contrast,
             option_as_alt: person.option_as_alt,
+            motion: person.motion,
             seen_delay_ms: person.seen_delay_ms,
             seen_focused_only: person.seen_focused_only,
             wsl: d.wsl,

@@ -170,6 +170,7 @@ set). It is the installed guide to settings, layouts, commands and mods.
 Read the generated `.d.ts` files beside it for full API details; do not edit
 those files or the generated guide. The app rewrites them on start.
 
+- `motion` (macOS fork): `duration_ms` (100, 150 default, 220), `swap`, `split`, `close`, `flip`, `resize`, `zoom` (each true by default), `tabs` and `spaces` (`off`, `fade`, `short` default, `full`), `tab_highlight` and `space_highlight` (default false). Reduce Motion and rapid input suppress transitions.
 - `terminal_line_height` (default 1, 0.8..2) adjusts terminal rows;
   `terminal_cell_width` (default 1, 0.8..2) adjusts terminal columns;
   `terminal_scroll_speed` (default 1, 0.1..5) adjusts wheel and trackpad
