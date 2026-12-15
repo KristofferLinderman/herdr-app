@@ -2246,6 +2246,16 @@ impl PlatformWindow for MacWindow {
         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
     }
 
+    fn reduce_motion(&self) -> bool {
+        // SAFETY: NSWorkspace's accessibilityDisplayShouldReduceMotion returns BOOL.
+        let reduced: Bool = unsafe { msg_send![&*NSWorkspace::sharedWorkspace(), accessibilityDisplayShouldReduceMotion] };
+        reduced.as_bool()
+    }
+
+    fn freeze_scene(&self, scene: &gpui::Scene, size: gpui::Size<gpui::DevicePixels>) -> Option<gpui::FrozenFrame> {
+        self.0.lock().renderer.freeze_scene(scene, size)
+    }
+
     fn draw(&self, scene: &gpui::Scene) {
         if let Some(view_link) = &self.2 {
             view_link.did_present();
