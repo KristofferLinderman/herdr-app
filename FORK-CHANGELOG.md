@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 47) · 2026-12-15
+
+- Transitions accelerate gently and settle smoothly. Normal now takes 200 ms. Choose Brisk for 150 ms. Snapshot preparation no longer eats into the start of the animation.
+
 ### 0.1.21.fork (Build 46) · 2026-12-15
 
 - Follow panes as they split, close, swap, flip, resize or zoom. Tab and space switches can slide or fade, with optional moving highlights. Typing interrupts motion, and macOS Reduce Motion turns it off.

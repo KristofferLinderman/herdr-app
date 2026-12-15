@@ -8,7 +8,7 @@ Add a searchable Motion section to Kristoffer’s active `my-settings` dialog. P
 
 | Control | Default | Behavior |
 | --- | --- | --- |
-| Shared speed | Normal (150 ms) | Fast (100 ms), Normal (150 ms), Slow (220 ms). Ease out without bounce. |
+| Shared speed | Normal (200 ms) | Fast (100 ms), Brisk (150 ms), Normal (200 ms), Slow (220 ms). Start at rest, reach peak speed one third of the way through and settle without bouncing. Start timing after snapshot setup. |
 | Swap, split, close, flip, keyboard resize, zoom/restore | Each on | Six independent switches. Off means immediate. |
 | Tab content | Short slide | Off, crossfade, short slide with fade, full slide. Horizontal. |
 | Space content | Short slide | Same options, independent. Vertical. |

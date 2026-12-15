@@ -392,7 +392,7 @@ pub struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
-            duration_ms: 150,
+            duration_ms: 200,
             swap: true,
             split: true,
             close: true,

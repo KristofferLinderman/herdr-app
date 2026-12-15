@@ -65,8 +65,12 @@ struct Flight {
 
 fn progress(start: Instant, prefs: Preferences) -> f32 {
     let ms = prefs.duration_ms.clamp(100, 220) as f32;
-    let t = (start.elapsed().as_secs_f32() * 1000. / ms).min(1.);
-    1. - (1. - t).powi(3)
+    ease((start.elapsed().as_secs_f32() * 1000. / ms).min(1.))
+}
+
+// Rest at both ends, peak speed one third of the way in, no overshoot.
+fn ease(t: f32) -> f32 {
+    1. - (1. - t).powi(3) * (1. + 3. * t)
 }
 
 fn interpolate(a: Rect, b: Rect, t: f32) -> Rect {
@@ -217,7 +221,7 @@ impl Motion {
                 frame
             };
             self.running = Some(Flight {
-                start: now,
+                start: Instant::now(),
                 input: w.direct_input(),
                 from: prev,
                 old,
@@ -412,6 +416,16 @@ impl AppWindow {
 mod tests {
     use super::{Effect, Layout, Preferences, Rect, Slide, effect, settings};
     use gpui::{Point, point, px, size};
+
+    #[test]
+    fn easing_starts_gently_and_settles_without_overshoot() {
+        assert_eq!(super::ease(0.), 0.);
+        assert_eq!(super::ease(1.), 1.);
+        assert!(super::ease(1. / 12.) < 0.05); // First 60 Hz frame at normal speed.
+        assert!((0.6..0.75).contains(&super::ease(0.5)));
+        let steps = (0..=120).map(|i| super::ease(i as f32 / 120.));
+        assert!(steps.is_sorted());
+    }
 
     fn layout() -> Layout {
         let area = Rect::new(Point::default(), size(px(600.), px(400.)));
