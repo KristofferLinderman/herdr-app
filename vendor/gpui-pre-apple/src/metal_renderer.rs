@@ -455,6 +455,25 @@ impl MetalRenderer {
         // nothing to do
     }
 
+    /// HERDR: use the same Metal queue as presentation. No readback or CPU wait.
+    pub fn freeze_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Option<gpui::FrozenFrame> {
+        if size.width.0 <= 0 || size.height.0 <= 0 || !scene.native_views.is_empty() {
+            return None;
+        }
+        let descriptor = MTLTextureDescriptor::new();
+        // SAFETY: positive viewport dimensions, using a 2D private texture.
+        unsafe {
+            descriptor.setWidth(size.width.0 as usize);
+            descriptor.setHeight(size.height.0 as usize);
+        }
+        descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        let texture = self.device.newTextureWithDescriptor(&descriptor)?;
+        self.render_frame(scene, &texture, size).ok()?.commit();
+        Some(gpui::FrozenFrame(std::rc::Rc::new(texture)))
+    }
+
     pub fn draw(&mut self, scene: &Scene) {
         let layer = match &self.layer {
             Some(l) => l.clone(),
@@ -797,6 +816,7 @@ impl MetalRenderer {
                     ),
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => self
                     .draw_polychrome_sprites(
+                        scene,
                         texture_id,
                         range,
                         instance_bindings,
@@ -1128,6 +1148,7 @@ impl MetalRenderer {
 
     fn draw_polychrome_sprites(
         &self,
+        scene: &Scene,
         texture_id: AtlasTextureId,
         sprites: Range<usize>,
         instance_bindings: &InstanceBindings,
@@ -1137,8 +1158,14 @@ impl MetalRenderer {
             return;
         }
 
-        let Some(texture) = self.sprite_atlas.metal_texture(texture_id) else {
-            return;
+        // Frozen sprites use descending indices at the opposite end from atlas pages.
+        let texture = if texture_id.index >= u32::MAX / 2 {
+            let Some(frame) = scene.frozen_frames.get((u32::MAX - texture_id.index) as usize) else { return };
+            let Some(texture) = frame.0.downcast_ref::<Retained<ProtocolObject<dyn MTLTexture>>>() else { return };
+            texture.clone()
+        } else {
+            let Some(texture) = self.sprite_atlas.metal_texture(texture_id) else { return };
+            texture
         };
         let texture_size = size(
             DevicePixels(texture.width() as i32),
