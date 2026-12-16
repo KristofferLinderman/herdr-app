@@ -1,3 +1,7 @@
+### 0.1.21.fork (Build 48) · 2026-12-16
+
+- The first terminal row stays the same distance from the pane title when splitting or resizing panes.
+
 ### 0.1.21.fork (Build 47) · 2026-12-15
 
 - Transitions accelerate gently and settle smoothly. Normal now takes 200 ms. Choose Brisk for 150 ms. Snapshot preparation no longer eats into the start of the animation.
